@@ -119,7 +119,11 @@ pub async fn run(server: Arc<Server>, mut stream: TcpStream, key: String, leftov
     let mut session =
         Session { server: server.clone(), ws, transport, user, last_sent: 0, tokens: BURST, refill: Instant::now() };
     if let Err(why) = session.serve(rx).await {
-        log!("connection {user} closed: {why}");
+        // A client hanging up is routine; only log the unusual.
+        let routine = ["Broken pipe", "Connection reset", "early eof", "idle"].iter().any(|r| why.contains(r));
+        if !routine {
+            log!("connection {user} closed: {why}");
+        }
     }
     server.hub.unregister(&user, conn_id);
     dec(&server.metrics.connections_open);
