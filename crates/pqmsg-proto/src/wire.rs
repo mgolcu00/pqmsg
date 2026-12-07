@@ -65,6 +65,7 @@ pub struct KeyUpload {
     pub pq_one_time: Vec<Vec<u8>>,
 }
 
+#[allow(clippy::ptr_arg)] // used as a callback over `&Vec<u8>` items
 fn put_blob(w: &mut Writer, b: &Vec<u8>) {
     w.bytes(b);
 }
