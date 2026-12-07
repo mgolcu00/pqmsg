@@ -1,0 +1,13 @@
+# docker compose up -d   then open http://localhost:7400
+services:
+  pqmsg:
+    image: ghcr.io/mgolcu00/pqmsg:latest
+    build: .
+    ports:
+      - "7400:7400"
+    volumes:
+      - pqmsg-data:/data
+    restart: unless-stopped
+
+volumes:
+  pqmsg-data:

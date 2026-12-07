@@ -21,6 +21,7 @@ OPTIONS
     --web <dir>         Serve static files (web demo)   [env PQMSG_WEB]
     --sync <mode>       always | never                  [env PQMSG_SYNC,   default always]
     --fingerprint       Print the server fingerprint and exit
+    --health            Exit 0 if a server answers on --listen (for container health checks)
     -h, --help          Show this help
     -V, --version       Show the version
 ";
@@ -59,6 +60,7 @@ fn run() -> Result<(), String> {
             "--web" => config.web_root = Some(PathBuf::from(value()?)),
             "--sync" => config.sync = parse_sync(&value()?)?,
             "--fingerprint" => print_fingerprint = true,
+            "--health" => return health(&config.listen),
             "-h" | "--help" => {
                 print!("{HELP}");
                 return Ok(());
@@ -106,6 +108,19 @@ fn run() -> Result<(), String> {
     // finishes what is queued when the last handle goes.
     rt.shutdown_timeout(std::time::Duration::from_secs(5));
     Ok(())
+}
+
+/// Asks a running server for /healthz. Uses only std so it works in an
+/// image with nothing else in it.
+fn health(listen: &str) -> Result<(), String> {
+    use std::io::{Read, Write};
+    let addr = listen.replace("0.0.0.0", "127.0.0.1").replace("[::]", "[::1]");
+    let mut s = std::net::TcpStream::connect(&addr).map_err(|e| format!("{addr}: {e}"))?;
+    s.set_read_timeout(Some(std::time::Duration::from_secs(3))).map_err(|e| e.to_string())?;
+    s.write_all(b"GET /healthz HTTP/1.1\r\nHost: localhost\r\n\r\n").map_err(|e| e.to_string())?;
+    let mut buf = [0u8; 64];
+    let n = s.read(&mut buf).map_err(|e| e.to_string())?;
+    if buf[..n].starts_with(b"HTTP/1.1 200") { Ok(()) } else { Err("unhealthy".into()) }
 }
 
 fn parse_sync(v: &str) -> Result<Sync, String> {

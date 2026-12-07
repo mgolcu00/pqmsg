@@ -1,0 +1,7 @@
+target
+.git
+**/node_modules
+sdk/web/dist
+sdk/web/pkg
+web/sdk
+docs/media
