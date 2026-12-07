@@ -5,3 +5,6 @@
 *.pqdb
 .DS_Store
 /data
+/web/sdk
+/sdk/web/dist
+/sdk/web/pkg

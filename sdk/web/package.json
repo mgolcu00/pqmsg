@@ -1,0 +1,24 @@
+{
+  "name": "pqmsg",
+  "version": "0.1.0",
+  "description": "Post-quantum end-to-end encrypted messaging for the browser: the pqmsg Rust client compiled to WebAssembly",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": ["dist", "pkg/pqmsg_wasm.js", "pkg/pqmsg_wasm.d.ts", "pkg/pqmsg_wasm_bg.wasm", "pkg/pqmsg_wasm_bg.wasm.d.ts"],
+  "scripts": {
+    "build": "../../scripts/build-web.sh"
+  },
+  "keywords": ["post-quantum", "ml-kem", "kyber", "e2ee", "messaging", "webassembly", "rust"],
+  "license": "MIT OR Apache-2.0",
+  "repository": { "type": "git", "url": "https://github.com/mgolcu00/pqmsg", "directory": "sdk/web" },
+  "devDependencies": {
+    "typescript": "^5.9.0"
+  }
+}

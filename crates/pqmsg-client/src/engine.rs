@@ -243,7 +243,9 @@ pub struct Engine {
     fanout: HashMap<OpId, (usize, usize, MessageId)>,
     /// Group operations that already failed, to ignore late answers.
     failed_ops: HashSet<OpId>,
-    out: VecDeque<Vec<u8>>,
+    out: VecDeque<(Vec<u8>, &'static str)>,
+    /// What the last received frame was, for inspectors.
+    last_received: &'static str,
     events: VecDeque<Event>,
     dirty: bool,
     /// Send a delivery receipt for every text message.
@@ -265,6 +267,7 @@ impl Engine {
             fanout: HashMap::new(),
             failed_ops: HashSet::new(),
             out: VecDeque::new(),
+            last_received: "",
             events: VecDeque::new(),
             dirty: false,
             receipts: true,
@@ -301,7 +304,18 @@ impl Engine {
     }
 
     pub fn poll_transmit(&mut self) -> Option<Vec<u8>> {
+        self.out.pop_front().map(|(f, _)| f)
+    }
+
+    /// Like [`Engine::poll_transmit`], with a short description of what the
+    /// encrypted frame carries (for inspectors and demos; never sent).
+    pub fn poll_transmit_labeled(&mut self) -> Option<(Vec<u8>, &'static str)> {
         self.out.pop_front()
+    }
+
+    /// A short description of the frame passed to the last [`Engine::receive`].
+    pub fn last_received_label(&self) -> &'static str {
+        self.last_received
     }
 
     pub fn poll_event(&mut self) -> Option<Event> {
@@ -361,13 +375,15 @@ impl Engine {
                 let (hs, msg) =
                     ClientHandshake::start(frame, self.state.server_pin.as_deref()).map_err(|e| e.to_string())?;
                 self.fingerprint = Some(hs.server_fingerprint().to_owned());
-                self.out.push_back(msg);
+                self.last_received = "ServerHello: server X25519 + ML-KEM-768 keys";
+                self.out.push_back((msg, "ClientHello: ephemeral X25519 + ML-KEM-768, encapsulation to server"));
                 self.link = Link::AwaitReply(Box::new(hs));
                 Ok(())
             }
             Link::AwaitReply(hs) => {
                 let (msg, transport) = hs.finish(frame, &self.state.identity).map_err(|e| e.to_string())?;
-                self.out.push_back(msg);
+                self.last_received = "ServerReply: ephemeral X25519, ML-KEM ciphertext, key confirmation";
+                self.out.push_back((msg, "ClientAuth: identity signed with Ed25519 + ML-DSA-65"));
                 self.link = Link::Ready { transport, welcomed: false };
                 Ok(())
             }
@@ -375,6 +391,14 @@ impl Engine {
                 let pt = transport.open(frame).map_err(|e| e.to_string());
                 self.link = Link::Ready { transport, welcomed };
                 let frame = ServerFrame::from_bytes(&pt?).map_err(|e| e.to_string())?;
+                self.last_received = match &frame {
+                    ServerFrame::Welcome { .. } => "Welcome",
+                    ServerFrame::Deliver(d) if d.body.get(1) == Some(&1) => "Deliver: PQXDH init + ratchet message",
+                    ServerFrame::Deliver(_) => "Deliver: ratchet message",
+                    ServerFrame::Response { result: Ok(Reply::Bundle(_)), .. } => "Response: signed prekey bundle",
+                    ServerFrame::Response { result: Err(_), .. } => "Response: error",
+                    ServerFrame::Response { .. } => "Response",
+                };
                 self.on_frame(frame);
                 Ok(())
             }
@@ -708,8 +732,20 @@ impl Engine {
 
     fn send_request(&mut self, id: u32, req: &Request) {
         if let Link::Ready { transport, .. } = &mut self.link {
+            let label = match req {
+                Request::SetHandle { .. } => "SetHandle",
+                Request::PublishKeys(_) => "PublishKeys: signed X25519 + ML-KEM-768 prekeys",
+                Request::FetchBundle { .. } => "FetchBundle",
+                Request::Lookup { .. } => "Lookup",
+                Request::Send { body, .. } if body.get(1) == Some(&1) => "Send: PQXDH init + ratchet message",
+                Request::Send { .. } => "Send: ratchet message",
+                Request::SendMany { .. } => "SendMany",
+                Request::Ack { .. } => "Ack",
+                Request::KeyCount => "KeyCount",
+                Request::Ping => "Ping",
+            };
             let frame = ClientFrame { id, request: req.clone() };
-            self.out.push_back(transport.seal(&frame.to_bytes()));
+            self.out.push_back((transport.seal(&frame.to_bytes()), label));
         }
     }
 

@@ -24,3 +24,8 @@ strip = true
 
 [profile.dev.package."*"]
 opt-level = 3
+
+# The wasm build keeps its custom sections for wasm-bindgen.
+[profile.web]
+inherits = "release"
+strip = false
