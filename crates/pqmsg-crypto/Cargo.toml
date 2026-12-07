@@ -1,0 +1,27 @@
+[package]
+name = "pqmsg-crypto"
+description = "Hybrid post-quantum cryptography for pqmsg: ML-KEM-768 + X25519 key agreement, ML-DSA-65 + Ed25519 signatures, PQXDH and a post-quantum Double Ratchet"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+pqmsg-proto = { path = "../pqmsg-proto", version = "0.1.0" }
+chacha20poly1305 = { version = "0.11.0", default-features = false, features = ["alloc"] }
+ed25519-dalek = "3.0.0"
+getrandom = "0.4.4"
+hkdf = "0.13.0"
+hmac = "0.13.0"
+ml-dsa = { version = "0.1.2", default-features = false, features = ["alloc"] }
+ml-kem = { version = "0.3.4", default-features = false, features = ["alloc", "hazmat", "zeroize"] }
+sha2 = "0.11.3"
+x25519-dalek = { version = "3.0.0", default-features = false, features = ["static_secrets", "zeroize"] }
+
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+getrandom = { version = "0.4.4", features = ["wasm_js"] }
+
+[lints]
+workspace = true
