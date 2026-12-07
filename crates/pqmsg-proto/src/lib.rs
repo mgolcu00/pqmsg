@@ -6,6 +6,7 @@
 pub mod codec;
 pub mod id;
 pub mod wire;
+pub mod ws;
 
 pub use codec::{Decode, DecodeError, Encode, Reader, Writer};
 pub use id::UserId;
