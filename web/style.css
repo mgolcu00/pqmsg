@@ -1,0 +1,262 @@
+@font-face {
+  font-family: "Anybody";
+  src: url("Anybody.woff2") format("woff2-variations");
+  font-weight: 100 900;
+  font-stretch: 50% 150%;
+  font-display: swap;
+}
+
+:root {
+  --paper: #f3f5f8;
+  --panel: #ffffff;
+  --ink: #17202b;
+  --muted: #5f6b7a;
+  --line: #dce1e8;
+  --lattice: #2b54d9;
+  --lattice-soft: #e8edfc;
+  --wire: #17202b;
+  --wire-line: #2a3646;
+  --wire-text: #a9bbff;
+  --wire-dim: #7a879a;
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  --display: "Anybody", ui-sans-serif, system-ui, sans-serif;
+  --text: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+* { box-sizing: border-box; }
+
+html, body { height: 100%; }
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 400 15px/1.45 var(--text);
+  display: grid;
+  grid-template-rows: auto 1fr;
+}
+
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+/* ---------------------------------------------------------------- header */
+
+.top {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 28px;
+  align-items: center;
+  padding: 18px 28px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.brand { display: flex; align-items: center; gap: 12px; }
+
+.brand h1 {
+  margin: 0;
+  font-family: var(--display);
+  font-size: 34px;
+  line-height: 1;
+  font-weight: 820;
+  font-stretch: 140%;
+  letter-spacing: -0.01em;
+}
+
+.lede { margin: 0; max-width: 62ch; color: var(--muted); }
+.lede strong { color: var(--ink); font-weight: 650; }
+
+.server { margin: 0; text-align: right; }
+.server dt { font-size: 12px; color: var(--muted); }
+.server dd { margin: 0; font: 500 13px var(--mono); letter-spacing: 0.04em; }
+
+/* ---------------------------------------------------------------- stage */
+
+.stage {
+  display: grid;
+  grid-template-columns: minmax(280px, 1fr) minmax(360px, 1.15fr) minmax(280px, 1fr);
+  min-height: 0;
+}
+
+.person, .wire {
+  display: grid;
+  grid-template-rows: auto 1fr auto auto;
+  min-height: 0;
+}
+
+.person { background: var(--paper); }
+
+.person > header, .wire > header { padding: 22px 26px 12px; }
+
+h2 {
+  margin: 0;
+  font-family: var(--display);
+  font-size: 26px;
+  font-weight: 760;
+  font-stretch: 125%;
+  line-height: 1.1;
+}
+
+.who { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
+.who .uid { font-family: var(--mono); font-size: 11px; opacity: 0.8; }
+
+.thread {
+  list-style: none;
+  margin: 0;
+  padding: 8px 26px 16px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.thread li {
+  max-width: 85%;
+  padding: 9px 13px;
+  border-radius: 14px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  overflow-wrap: anywhere;
+  animation: arrive 260ms ease-out;
+}
+
+.thread li.mine {
+  align-self: flex-end;
+  background: var(--lattice);
+  border-color: var(--lattice);
+  color: #fff;
+}
+
+.thread li .meta { display: block; margin-top: 3px; font-size: 11px; opacity: 0.7; }
+
+.thread li.note {
+  align-self: center;
+  max-width: none;
+  background: none;
+  border: none;
+  padding: 2px 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.compose { display: flex; gap: 8px; padding: 12px 26px; }
+
+.compose input {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  padding: 11px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  color: var(--ink);
+}
+
+.compose button {
+  font: 650 14px var(--display);
+  font-stretch: 110%;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--ink);
+  color: #fff;
+  cursor: pointer;
+}
+
+.compose button:disabled, .compose input:disabled { opacity: 0.45; cursor: default; }
+
+:focus-visible { outline: 2px solid var(--lattice); outline-offset: 2px; }
+
+.safety {
+  margin: 0;
+  padding: 0 26px 20px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.safety code { display: block; margin-top: 2px; font: 500 12px var(--mono); color: var(--ink); letter-spacing: 0.03em; }
+.safety.match code { color: var(--lattice); }
+
+/* ---------------------------------------------------------------- the wire */
+
+.wire {
+  background: var(--wire);
+  color: #e7ecf3;
+  /* A faint lattice: the structure ML-KEM's hardness rests on. */
+  background-image: radial-gradient(circle, #2a3a52 1px, transparent 1.4px);
+  background-size: 22px 22px;
+}
+
+.wire > header p { margin: 4px 0 0; color: var(--wire-dim); font-size: 13px; }
+
+.frames {
+  list-style: none;
+  margin: 0;
+  padding: 6px 18px 12px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.frames li {
+  padding: 8px 12px;
+  border: 1px solid var(--wire-line);
+  border-radius: 10px;
+  background: rgba(23, 32, 43, 0.92);
+  animation: arrive 220ms ease-out;
+}
+
+.frames .head { display: flex; gap: 10px; align-items: baseline; font-size: 13px; }
+.frames .route { font-family: var(--display); font-weight: 650; font-stretch: 110%; white-space: nowrap; }
+.frames .label { color: #cfd8e6; flex: 1; min-width: 0; }
+.frames .size { font: 500 12px var(--mono); color: var(--wire-text); white-space: nowrap; }
+.frames .hex {
+  margin-top: 4px;
+  font: 11px/1.35 var(--mono);
+  color: var(--wire-dim);
+  word-break: break-all;
+  max-height: 2.7em;
+  overflow: hidden;
+}
+
+.frames li.pq { border-color: #3c56a8; }
+.frames li.minor { padding: 4px 12px; background: transparent; border-style: dashed; opacity: 0.6; }
+.frames li.minor .hex { display: none; }
+.frames li.minor .head { font-size: 12px; }
+.frames li.pq .label::after {
+  content: attr(data-badge);
+  margin-left: 8px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--lattice);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.stack {
+  padding: 12px 26px 20px;
+  border-top: 1px solid var(--wire-line);
+  font-size: 12.5px;
+  color: #c3ccd9;
+}
+.stack p { margin: 2px 0; }
+.stack b { display: inline-block; min-width: 92px; color: #fff; font-weight: 650; }
+
+@keyframes arrive {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .thread li, .frames li { animation: none; }
+}
+
+/* ---------------------------------------------------------------- small screens */
+
+@media (max-width: 980px) {
+  body { display: block; }
+  .top { grid-template-columns: 1fr; gap: 10px; }
+  .server { text-align: left; }
+  .stage { grid-template-columns: 1fr; }
+  .thread, .frames { max-height: 50vh; }
+}

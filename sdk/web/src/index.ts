@@ -88,6 +88,8 @@ export interface ConnectOptions {
   receipts?: boolean;
   /** Reconnect after a drop (default true). */
   reconnect?: boolean;
+  /** Sees every frame from the very first handshake message on. */
+  onFrame?: (f: Events["frame"]) => void;
 }
 
 type Handler<K extends keyof Events> = (e: Events[K]) => void;
@@ -126,6 +128,7 @@ export class PqmsgClient {
     const saved = await store.load();
     client.engine = new WasmEngine(saved ?? undefined);
     client.engine.setReceipts(opts.receipts ?? true);
+    if (opts.onFrame) client.on("frame", opts.onFrame);
     await new Promise<void>((resolve, reject) => {
       client.firstConnect = { resolve, reject };
       client.open();

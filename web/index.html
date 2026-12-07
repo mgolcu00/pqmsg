@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>pqmsg live demo</title>
+  <meta name="description" content="Two browsers, one server, no plaintext: post-quantum end-to-end messaging with ML-KEM-768, in pure Rust compiled to WebAssembly.">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="preload" href="Anybody.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <img src="icon.svg" alt="" width="34" height="34">
+      <h1>pqmsg</h1>
+    </div>
+    <p class="lede">Two people, one server, no plaintext. Every key exchange below mixes X25519 with <strong>ML-KEM-768</strong>, so a recording of this traffic stays unreadable even to a future quantum computer.</p>
+    <dl class="server">
+      <dt>Server key</dt>
+      <dd id="fingerprint">connecting…</dd>
+    </dl>
+  </header>
+
+  <main class="stage">
+    <section class="person" id="alice" aria-label="Alice">
+      <header>
+        <h2>Alice</h2>
+        <p class="who"><span class="handle">…</span> <span class="uid"></span></p>
+      </header>
+      <ol class="thread" aria-live="polite"></ol>
+      <form class="compose">
+        <label class="sr" for="alice-input">Message from Alice</label>
+        <input id="alice-input" autocomplete="off" placeholder="Write to Bob" disabled>
+        <button disabled>Send</button>
+      </form>
+      <p class="safety" hidden><span>Safety number</span> <code></code></p>
+    </section>
+
+    <section class="wire" aria-label="What the server sees">
+      <header>
+        <h2>On the wire</h2>
+        <p>What the server and anyone in between see: sizes and ciphertext.</p>
+      </header>
+      <ol class="frames"></ol>
+      <footer class="stack">
+        <p><b>Link</b> X25519 + ML-KEM-768 handshake, ChaCha20-Poly1305</p>
+        <p><b>End to end</b> PQXDH, then a Double Ratchet with an ML-KEM-768 step every turn</p>
+        <p><b>Identity</b> Ed25519 + ML-DSA-65 signatures</p>
+      </footer>
+    </section>
+
+    <section class="person" id="bob" aria-label="Bob">
+      <header>
+        <h2>Bob</h2>
+        <p class="who"><span class="handle">…</span> <span class="uid"></span></p>
+      </header>
+      <ol class="thread" aria-live="polite"></ol>
+      <form class="compose">
+        <label class="sr" for="bob-input">Message from Bob</label>
+        <input id="bob-input" autocomplete="off" placeholder="Write to Alice" disabled>
+        <button disabled>Send</button>
+      </form>
+      <p class="safety" hidden><span>Safety number</span> <code></code></p>
+    </section>
+  </main>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

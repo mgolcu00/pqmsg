@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <title>pqmsg</title>
+  <!-- A message bubble holding a skewed lattice; one short vector is drawn,
+       the kind ML-KEM's security says is hard to find. -->
+  <path fill="#2B54D9" d="M18 4h28a14 14 0 0 1 14 14v18a14 14 0 0 1-14 14H27l-13.5 10.2c-1 .8-2.5 0-2.3-1.3L12.6 49A14 14 0 0 1 4 36V18A14 14 0 0 1 18 4z"/>
+  <g fill="#fff" fill-opacity=".5">
+    <circle cx="14.5" cy="12.5" r="2.6"/><circle cx="27.5" cy="14.5" r="2.6"/><circle cx="40.5" cy="16.5" r="2.6"/>
+    <circle cx="18.5" cy="23.5" r="2.6"/><circle cx="44.5" cy="27.5" r="2.6"/>
+    <circle cx="22.5" cy="34.5" r="2.6"/><circle cx="48.5" cy="38.5" r="2.6"/>
+  </g>
+  <path d="M31.5 25.5 35.5 36.5" stroke="#fff" stroke-width="3.6" stroke-linecap="round"/>
+  <circle cx="31.5" cy="25.5" r="3.6" fill="#fff"/>
+  <circle cx="35.5" cy="36.5" r="3.6" fill="#fff"/>
+</svg>
