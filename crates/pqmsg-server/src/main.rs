@@ -90,7 +90,9 @@ fn run() -> Result<(), String> {
         eprintln!();
         eprintln!("  listening     ws://{addr}");
         eprintln!("  fingerprint   {}", grouped(&server.fingerprint()));
-        eprintln!("  data          {}", config.data_dir.display());
+        let data = config.data_dir.display().to_string();
+        let data = if config.data_dir.is_relative() && !data.starts_with('.') { format!("./{data}") } else { data };
+        eprintln!("  data          {data}");
         if let Some(web) = &config.web_root {
             eprintln!("  web           http://{addr}/  (from {})", web.display());
         }
