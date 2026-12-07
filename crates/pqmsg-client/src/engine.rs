@@ -24,8 +24,8 @@ use crate::state::{ClientState, Contact, MAX_SESSIONS_PER_PEER};
 pub type OpId = u64;
 
 /// One-time prekeys uploaded at a time, and the level that triggers a top-up.
-const PREKEY_BATCH: usize = 50;
-const PREKEY_LOW: u32 = 15;
+const PREKEY_BATCH: usize = 25;
+const PREKEY_LOW: u32 = 8;
 /// Largest message text, in bytes.
 pub const MAX_TEXT: usize = 64 * 1024;
 

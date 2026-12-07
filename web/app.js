@@ -111,7 +111,7 @@ async function start(who, wantHandle) {
   $(".handle", el).textContent = `@${handle}`;
   $(".uid", el).textContent = short(client.userId);
   $("#fingerprint").textContent = client.serverFingerprint.replace(/(.{5})/g, "$1 ").trim();
-  addNote(who, "keys published: 50 one-time X25519 + 50 signed ML-KEM-768");
+  addNote(who, "keys published: 25 one-time X25519 + 25 signed ML-KEM-768");
   people[who] = { client, handle, el };
   return people[who];
 }

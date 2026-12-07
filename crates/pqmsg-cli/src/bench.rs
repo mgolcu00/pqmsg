@@ -81,7 +81,7 @@ pub fn run() {
     let bob = Identity::generate();
     let mut keys = PrekeySecrets::default();
     let b = bundle(&bob, &mut keys);
-    time("PQXDH session start", "verify bundle + 4x X25519 + ML-KEM", || {
+    time("PQXDH session start", "4x X25519 + ML-KEM encapsulation", || {
         black_box(Session::initiate(&alice, &b).expect("init"));
     });
 
