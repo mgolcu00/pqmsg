@@ -1,0 +1,27 @@
+[package]
+name = "pqmsg-client"
+description = "Client SDK for pqmsg: a sans-IO engine for end-to-end post-quantum messaging, plus a tokio WebSocket client"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+
+[features]
+default = ["net"]
+# The native tokio client. Turn it off for wasm and other hosts.
+net = ["dep:tokio"]
+
+[dependencies]
+pqmsg-proto = { path = "../pqmsg-proto", version = "0.1.0" }
+pqmsg-crypto = { path = "../pqmsg-crypto", version = "0.1.0" }
+tokio = { version = "1.54.1", features = ["rt", "net", "io-util", "sync", "time", "macros"], optional = true }
+
+[dev-dependencies]
+pqmsg-server = { path = "../pqmsg-server" }
+pqmsg-store = { path = "../pqmsg-store" }
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "net", "io-util", "sync", "time", "macros"] }
+
+[lints]
+workspace = true

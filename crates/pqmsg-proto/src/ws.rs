@@ -116,6 +116,7 @@ impl Decoder {
     }
 
     /// The next complete message, if the buffer holds one.
+    #[allow(clippy::should_implement_trait)] // fallible, so not an Iterator
     pub fn next(&mut self) -> Result<Option<Message>, WsError> {
         loop {
             let Some((fin, opcode, payload, used)) = self.parse_frame()? else { return Ok(None) };
@@ -148,6 +149,8 @@ impl Decoder {
         }
     }
 
+    /// `(fin, opcode, payload, bytes used)` for the first whole frame.
+    #[allow(clippy::type_complexity)]
     fn parse_frame(&self) -> Result<Option<(bool, Opcode, Vec<u8>, usize)>, WsError> {
         let b = &self.buf;
         if b.len() < 2 {
@@ -307,11 +310,11 @@ mod tests {
         let mut d = Decoder::new(Role::Client, 1 << 20);
         let mut first = encode(Opcode::Binary, b"hel", None);
         first[0] &= 0x7f; // not final
-        let mut ping = encode(Opcode::Ping, b"p", None);
-        let mut last = encode(Opcode::Continuation, b"lo", None);
+        let ping = encode(Opcode::Ping, b"p", None);
+        let last = encode(Opcode::Continuation, b"lo", None);
         d.push(&first);
-        d.push(&mut ping);
-        d.push(&mut last);
+        d.push(&ping);
+        d.push(&last);
         assert_eq!(d.next().unwrap(), Some(Message::Ping(b"p".to_vec())));
         assert_eq!(d.next().unwrap(), Some(Message::Binary(b"hello".to_vec())));
     }

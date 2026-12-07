@@ -389,6 +389,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "pqmsg-client"
+version = "0.1.0"
+dependencies = [
+ "pqmsg-crypto",
+ "pqmsg-proto",
+ "pqmsg-server",
+ "pqmsg-store",
+ "tokio",
+]
+
+[[package]]
 name = "pqmsg-crypto"
 version = "0.1.0"
 dependencies = [
