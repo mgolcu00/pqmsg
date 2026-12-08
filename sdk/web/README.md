@@ -5,6 +5,11 @@ layer for the WebSocket, storage, promises and events. The post-quantum
 handshake, PQXDH and the ratchet all run inside the wasm module
 (about 210 KB gzipped).
 
+Messages arrive at least once: a message stays in the stored state until a
+`"message"` listener has seen it (messages that arrive before you add a
+listener wait for one), so it survives a closed tab. Use `m.id` to drop the
+rare duplicate.
+
 ## Build
 
 ```sh

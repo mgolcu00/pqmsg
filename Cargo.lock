@@ -491,7 +491,7 @@ dependencies = [
 
 [[package]]
 name = "pqmsg-cli"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "pqmsg-client",
  "pqmsg-crypto",
@@ -501,7 +501,7 @@ dependencies = [
 
 [[package]]
 name = "pqmsg-client"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "pqmsg-crypto",
  "pqmsg-proto",
@@ -512,7 +512,7 @@ dependencies = [
 
 [[package]]
 name = "pqmsg-crypto"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "chacha20poly1305",
  "getrandom",
@@ -528,11 +528,11 @@ dependencies = [
 
 [[package]]
 name = "pqmsg-proto"
-version = "0.2.0"
+version = "0.2.1"
 
 [[package]]
 name = "pqmsg-server"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "pqmsg-crypto",
  "pqmsg-proto",
@@ -542,11 +542,11 @@ dependencies = [
 
 [[package]]
 name = "pqmsg-store"
-version = "0.2.0"
+version = "0.2.1"
 
 [[package]]
 name = "pqmsg-wasm"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "js-sys",
  "pqmsg-client",

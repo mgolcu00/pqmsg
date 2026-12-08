@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.1
+
+- Fixed: a message could be lost if the program stopped after the client
+  had acknowledged it to the server but before the application read it.
+  Decrypted messages now stay in the saved state (the inbox) until the
+  application has them, and come back after a restart. Delivery to the
+  application is at least once; message ids tell duplicates apart.
+- The tokio client and the web SDK save the state before they hand events
+  to the application.
+- The client state format is version 3; 0.2.0 states load as they are.
+
 ## 0.2.0
 
 Every session now rests on three unrelated kinds of mathematics, so that one

@@ -79,7 +79,7 @@ pqmsgd
 ```
 
 ```text
-  pqmsgd 0.2.0  post-quantum messaging server
+  pqmsgd 0.2.1  post-quantum messaging server
 
   listening     ws://0.0.0.0:7400
   fingerprint   bf42q jibq7 sehhw 5ecpk sne6e pimsg h5
@@ -193,6 +193,12 @@ await alice.send("@bob", "hello from the post-quantum side");
 ```
 
 Build it with `scripts/build-web.sh`; see [sdk/web](sdk/web/README.md).
+
+**Messages arrive at least once.** A decrypted message stays in the saved
+state until your code has it: until `next_event()` returns it in Rust, or
+until a `"message"` listener has run in the browser. If the program stops
+in between, the message comes back the next time the client starts from
+that state. Use the message `id` to drop the rare duplicate.
 
 **Anything else.** `pqmsg_client::Engine` is the whole client as a state
 machine with no I/O: give it the WebSocket frames you receive, send the ones

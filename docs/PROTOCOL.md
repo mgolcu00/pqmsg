@@ -334,8 +334,10 @@ each with `Response { id, Ok(Reply) | Err(code, message) }`, and pushes
 | `KeyCount`, `Ping` | housekeeping |
 
 A message is written to disk before the sender gets `Queued`, and deleted
-only after the recipient acknowledges it. Clients save their ratchet state
-before they send the acknowledgement.
+only after the recipient acknowledges it. Clients save their ratchet state,
+and the decrypted message in an inbox inside that state, before they send
+the acknowledgement. A message leaves the inbox once the application has
+it, so delivery to the application is at least once.
 
 ## Storage
 

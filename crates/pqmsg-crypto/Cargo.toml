@@ -9,7 +9,7 @@ authors.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-pqmsg-proto = { path = "../pqmsg-proto", version = "0.2.0" }
+pqmsg-proto = { path = "../pqmsg-proto", version = "0.2.1" }
 chacha20poly1305 = { version = "0.11.0", default-features = false, features = ["alloc"] }
 getrandom = "0.4.4"
 hqc-kem = "=0.1.0-rc.0"
