@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>pqmsg live demo</title>
-  <meta name="description" content="Two browsers, one server, no plaintext: post-quantum end-to-end messaging with ML-KEM-768, in pure Rust compiled to WebAssembly.">
+  <meta name="description" content="Two browsers, one server, no plaintext: end-to-end messaging that mixes elliptic curves, lattices and codes (P-384, ML-KEM-1024, HQC-256), in pure Rust compiled to WebAssembly.">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="preload" href="Anybody.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="style.css">
@@ -15,7 +15,7 @@
       <img src="icon.svg" alt="" width="34" height="34">
       <h1>pqmsg</h1>
     </div>
-    <p class="lede">Two people, one server, no plaintext. Every key exchange below mixes X25519 with <strong>ML-KEM-768</strong>, so a recording of this traffic stays unreadable even to a future quantum computer.</p>
+    <p class="lede">Two people, one server, no plaintext. Every session below mixes three kinds of math: P-384, <strong>ML-KEM-1024</strong> and <strong>HQC-256</strong>. A recording of this traffic stays sealed even if two of them fall.</p>
     <dl class="server">
       <dt>Server key</dt>
       <dd id="fingerprint">connecting…</dd>
@@ -44,9 +44,9 @@
       </header>
       <ol class="frames"></ol>
       <footer class="stack">
-        <p><b>Link</b> X25519 + ML-KEM-768 handshake, ChaCha20-Poly1305</p>
-        <p><b>End to end</b> PQXDH, then a Double Ratchet with an ML-KEM-768 step every turn</p>
-        <p><b>Identity</b> Ed25519 + ML-DSA-65 signatures</p>
+        <p><b>Link</b> P-384 + ML-KEM-1024 + HQC-256 handshake, ChaCha20-Poly1305</p>
+        <p><b>End to end</b> PQXDH with all three, then a ratchet with P-384 and ML-KEM-1024 steps every turn</p>
+        <p><b>Identity</b> ECDSA P-384 + ML-DSA-87 signatures</p>
       </footer>
     </section>
 

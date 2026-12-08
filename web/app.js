@@ -37,7 +37,7 @@ function bytesLabel(n) {
   return n >= 10_000 ? `${(n / 1024).toFixed(1)} KB` : `${n.toLocaleString("en-US")} B`;
 }
 
-const PQ = /ML-KEM|ML-DSA|PQXDH|ratchet|prekey/;
+const PQ = /ML-KEM|ML-DSA|HQC|PQXDH|ratchet|prekey/;
 const MINOR = /^(Ack|Response$|Response: error|KeyCount|Ping|SetHandle|Lookup|FetchBundle)/;
 
 // In play mode frames are shown one by one, slowly enough to read.
@@ -67,7 +67,7 @@ function addFrame(who, dir, bytes, label) {
   li.innerHTML = `<div class="head"><span class="route"></span><span class="label"></span><span class="size"></span></div><div class="hex"></div>`;
   $(".route", li).textContent = route;
   $(".label", li).textContent = label;
-  $(".label", li).dataset.badge = /ML-DSA/.test(label) ? "ML-DSA" : "ML-KEM";
+  $(".label", li).dataset.badge = /ML-DSA/.test(label) ? "ML-DSA" : /HQC/.test(label) ? "ML-KEM + HQC" : "ML-KEM";
   $(".size", li).textContent = bytesLabel(bytes.length);
   $(".hex", li).textContent = hex(bytes);
   frames.append(li);
@@ -97,7 +97,7 @@ function addNote(who, text) {
 }
 
 async function start(who, wantHandle) {
-  const key = `pqmsg-demo-${who}`;
+  const key = `pqmsg-demo-v2-${who}`;
   if (RESET) localStorage.removeItem(key);
   const el = $(`#${who}`);
   const client = await PqmsgClient.connect(wsUrl, {
@@ -116,7 +116,7 @@ async function start(who, wantHandle) {
   $(".handle", el).textContent = `@${handle}`;
   $(".uid", el).textContent = short(client.userId);
   $("#fingerprint").textContent = client.serverFingerprint.replace(/(.{5})/g, "$1 ").trim();
-  addNote(who, "keys published: 25 one-time X25519 + 25 signed ML-KEM-768");
+  addNote(who, "keys published: signed P-384 + HQC-256, 25 one-time P-384, 25 signed ML-KEM-1024");
   people[who] = { client, handle, el };
   return people[who];
 }
@@ -192,11 +192,11 @@ async function play() {
   await sleep(1200);
   await type("alice", "If someone records this chat today, can a quantum computer read it later?");
   await sleep(1600);
-  await type("bob", "No. Our session key mixes X25519 with ML-KEM-768. Breaking one is not enough.");
+  await type("bob", "No. Our session key mixes three kinds of math: elliptic curves, lattices and codes.");
   await sleep(1600);
-  await type("alice", "And if my phone is stolen next year?");
+  await type("alice", "And if AI finds a shortcut through one of them?");
   await sleep(1600);
-  await type("bob", "Every reply turns the ratchet with fresh X25519 and ML-KEM keys, so old messages stay closed.");
+  await type("bob", "Then the other two still hold. An attacker has to break all three.");
   await sleep(1400);
   await type("alice", "Harvest now, decrypt never.");
 }

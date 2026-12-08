@@ -145,7 +145,7 @@ export class PqmsgClient {
     return this.engine.handle() ?? null;
   }
 
-  /** Fingerprint of the server's ML-KEM and X25519 keys. */
+  /** Fingerprint of the server's P-384, ML-KEM-1024 and HQC-256 keys. */
   get serverFingerprint(): string {
     return this.fingerprint;
   }
