@@ -5,12 +5,16 @@ use pqmsg_proto::{Decode, DecodeError, Encode, Reader, Writer, codec};
 use crate::Error;
 use crate::keys::{Identity, PrekeySecrets, PublicIdentity, VerifiedBundle};
 use crate::pqxdh::{self, InitHeader};
-use crate::primitives::sha256;
+use crate::primitives::{DhPublic, sha256};
 use crate::ratchet::{Message, Ratchet};
 
-const ENVELOPE_VERSION: u8 = 1;
+/// Version 2: P-384, ML-KEM-1024 and HQC-256 (pqmsg 0.2).
+const ENVELOPE_VERSION: u8 = 2;
 
 /// What travels end to end, inside the server's opaque `body`.
+// Envelopes are short-lived (built, encoded, sent), so the size gap between
+// the variants does not matter.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Envelope {
     /// A ratchet message preceded by the PQXDH header. The initiator sends
@@ -66,7 +70,7 @@ pub struct Session {
     /// Our PQXDH header, attached to every message until the peer answers.
     pending_init: Option<InitHeader>,
     /// The ephemeral key of the PQXDH run that made this session.
-    init_ephemeral: [u8; 32],
+    init_ephemeral: DhPublic,
 }
 
 impl Session {
@@ -157,7 +161,7 @@ impl Decode for Session {
 pub fn safety_number(a: &PublicIdentity, b: &PublicIdentity) -> String {
     let (fa, fb) = (a.fingerprint(), b.fingerprint());
     let (lo, hi) = if fa <= fb { (fa, fb) } else { (fb, fa) };
-    let mut h = sha256(&[b"pqmsg/v1/safety-number", &lo, &hi]);
+    let mut h = sha256(&[b"pqmsg/v2/safety-number", &lo, &hi]);
     let mut groups = Vec::with_capacity(12);
     for i in 0..12 {
         if i == 6 {

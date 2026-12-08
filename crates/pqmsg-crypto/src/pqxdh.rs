@@ -1,38 +1,43 @@
 //! PQXDH: the post-quantum extended triple Diffie-Hellman handshake.
 //!
-//! This follows the shape of Signal's PQXDH (revision 3). The initiator
-//! combines three or four X25519 agreements with one ML-KEM-768
-//! encapsulation into a single session key:
+//! This follows the shape of Signal's PQXDH (revision 3), with a third
+//! kind of mathematics added. The initiator combines three or four P-384
+//! agreements, one ML-KEM-1024 encapsulation and one HQC-256 encapsulation
+//! into a single session key:
 //!
 //! ```text
 //! DH1 = DH(IK_A, SPK_B)      initiator identity  x responder signed prekey
 //! DH2 = DH(EK_A, IK_B)       initiator ephemeral x responder identity
 //! DH3 = DH(EK_A, SPK_B)      initiator ephemeral x responder signed prekey
 //! DH4 = DH(EK_A, OPK_B)      initiator ephemeral x responder one-time prekey (if any)
-//! (CT, SS) = ML-KEM-768.Encaps(PQPK_B)   one-time PQ prekey, or the last-resort one
-//! SK = HKDF(0xFF*32 || DH1 || DH2 || DH3 || DH4 || SS)
+//! (CT1, SS1) = ML-KEM-1024.Encaps(PQPK_B)   one-time PQ prekey, or the last-resort one
+//! (CT2, SS2) = HQC-256.Encaps(HQCPK_B)      the HQC key signed with SPK_B
+//! SK = HKDF(0xFF*48 || DH1 || DH2 || DH3 || DH4 || SS1 || SS2)
 //! ```
 //!
-//! An attacker who records the traffic today and later has a quantum
-//! computer can recover DH1..DH4, but not SS, so SK stays secret.
+//! SK is secret as long as any one of the three holds: elliptic curves
+//! (DH1..DH4), structured lattices (SS1) or quasi-cyclic codes (SS2). An
+//! attacker who records the traffic and later breaks two of them, with a
+//! quantum computer or with new mathematics, still cannot compute SK.
 
 use pqmsg_proto::{Decode, Encode, Reader, Writer, codec};
 
 use crate::Error;
 use crate::keys::{Identity, PrekeySecrets, PublicIdentity, VerifiedBundle};
-use crate::primitives::{DhKey, MLKEM_CT_LEN, hkdf, kem_encapsulate};
+use crate::primitives::{DH_SS_LEN, DhKey, DhPublic, HQC_CT_LEN, MLKEM_CT_LEN, hkdf, hqc_encapsulate, kem_encapsulate};
 
-const INFO: &[u8] = b"pqmsg/v1/pqxdh X25519 ML-KEM-768 HKDF-SHA-256";
+const INFO: &[u8] = b"pqmsg/v2/pqxdh P-384 ML-KEM-1024 HQC-256 HKDF-SHA-256";
 
 /// What the initiator sends in front of its first messages.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InitHeader {
     pub identity: PublicIdentity,
-    pub ephemeral: [u8; 32],
+    pub ephemeral: DhPublic,
     pub signed_prekey_id: u32,
     pub pq_prekey_id: u32,
     pub one_time_id: Option<u32>,
     pub kem_ct: Vec<u8>,
+    pub hqc_ct: Vec<u8>,
 }
 
 impl Encode for InitHeader {
@@ -44,7 +49,8 @@ impl Encode for InitHeader {
             .opt(self.one_time_id.as_ref(), |w, id| {
                 w.u32(*id);
             })
-            .bytes(&self.kem_ct);
+            .bytes(&self.kem_ct)
+            .bytes(&self.hqc_ct);
     }
 }
 
@@ -57,6 +63,7 @@ impl Decode for InitHeader {
             pq_prekey_id: r.u32()?,
             one_time_id: r.opt(Reader::u32)?,
             kem_ct: r.bytes_exact(MLKEM_CT_LEN)?.to_vec(),
+            hqc_ct: r.bytes_exact(HQC_CT_LEN)?.to_vec(),
         })
     }
 }
@@ -68,7 +75,7 @@ pub struct Initiated {
     pub header: InitHeader,
     pub sk: [u8; 32],
     pub ad: Vec<u8>,
-    pub their_ratchet_key: [u8; 32],
+    pub their_ratchet_key: DhPublic,
 }
 
 /// The responder's result. The one-time keys named in `consume` should be
@@ -88,13 +95,14 @@ fn associated_data(initiator: &PublicIdentity, responder: &PublicIdentity) -> Ve
     ad
 }
 
-fn derive(dhs: &[[u8; 32]], ss: &[u8; 32]) -> [u8; 32] {
-    let mut ikm = Vec::with_capacity(32 * (dhs.len() + 2));
-    ikm.extend_from_slice(&[0xFF; 32]);
+fn derive(dhs: &[[u8; DH_SS_LEN]], kem_ss: &[u8; 32], hqc_ss: &[u8; 32]) -> [u8; 32] {
+    let mut ikm = Vec::with_capacity(DH_SS_LEN * (dhs.len() + 1) + 64);
+    ikm.extend_from_slice(&[0xFF; DH_SS_LEN]);
     for dh in dhs {
         ikm.extend_from_slice(dh);
     }
-    ikm.extend_from_slice(ss);
+    ikm.extend_from_slice(kem_ss);
+    ikm.extend_from_slice(hqc_ss);
     hkdf(&[0u8; 32], &ikm, INFO)
 }
 
@@ -110,10 +118,11 @@ pub fn initiate(me: &Identity, bundle: &VerifiedBundle) -> Result<Initiated, Err
     }
 
     let pq = bundle.pq_one_time.as_ref().unwrap_or(&bundle.pq_prekey);
-    let (kem_ct, ss) = kem_encapsulate(&pq.public)?;
+    let (kem_ct, kem_ss) = kem_encapsulate(&pq.public)?;
+    let (hqc_ct, hqc_ss) = hqc_encapsulate(&bundle.signed_prekey.hqc)?;
 
     Ok(Initiated {
-        sk: derive(&dhs, &ss),
+        sk: derive(&dhs, &kem_ss, &hqc_ss),
         ad: associated_data(me.public(), &bundle.identity),
         their_ratchet_key: *spk,
         header: InitHeader {
@@ -123,6 +132,7 @@ pub fn initiate(me: &Identity, bundle: &VerifiedBundle) -> Result<Initiated, Err
             pq_prekey_id: pq.id,
             one_time_id: bundle.one_time.as_ref().map(|k| k.id),
             kem_ct,
+            hqc_ct,
         },
     })
 }
@@ -130,7 +140,7 @@ pub fn initiate(me: &Identity, bundle: &VerifiedBundle) -> Result<Initiated, Err
 /// Computes the responder's side of the handshake. Nothing is deleted here:
 /// the caller consumes the one-time keys after the first message decrypts.
 pub fn respond(me: &Identity, prekeys: &PrekeySecrets, header: &InitHeader) -> Result<Responded, Error> {
-    let spk = prekeys.signed(header.signed_prekey_id).ok_or(Error::UnknownPrekey)?;
+    let (spk, hqc) = prekeys.signed(header.signed_prekey_id).ok_or(Error::UnknownPrekey)?;
     let pq = prekeys.pq(header.pq_prekey_id).ok_or(Error::UnknownPrekey)?;
 
     let mut dhs = vec![spk.dh(&header.identity.dh)?, me.dh.dh(&header.ephemeral)?, spk.dh(&header.ephemeral)?];
@@ -138,10 +148,11 @@ pub fn respond(me: &Identity, prekeys: &PrekeySecrets, header: &InitHeader) -> R
         let opk = prekeys.one_time(id).ok_or(Error::UnknownPrekey)?;
         dhs.push(opk.dh(&header.ephemeral)?);
     }
-    let ss = pq.decapsulate(&header.kem_ct)?;
+    let kem_ss = pq.decapsulate(&header.kem_ct)?;
+    let hqc_ss = hqc.decapsulate(&header.hqc_ct)?;
 
     Ok(Responded {
-        sk: derive(&dhs, &ss),
+        sk: derive(&dhs, &kem_ss, &hqc_ss),
         ad: associated_data(&header.identity, me.public()),
         ratchet_key: spk.clone(),
         consume: (header.one_time_id, header.pq_prekey_id),
@@ -186,15 +197,32 @@ mod tests {
     }
 
     #[test]
-    fn tampered_kem_ciphertext_changes_the_key() {
+    fn tampered_kem_ciphertexts_change_the_key() {
         let alice = Identity::generate();
         let bob = Identity::generate();
         let mut bob_keys = PrekeySecrets::default();
         let bundle = bundle_for(&bob, &mut bob_keys, true);
-        let mut a = initiate(&alice, &bundle).unwrap();
-        a.header.kem_ct[0] ^= 0x80;
-        let b = respond(&bob, &bob_keys, &a.header).unwrap();
-        assert_ne!(a.sk, b.sk);
+        let a = initiate(&alice, &bundle).unwrap();
+
+        let mut h = a.header.clone();
+        h.kem_ct[0] ^= 0x80;
+        assert_ne!(a.sk, respond(&bob, &bob_keys, &h).unwrap().sk);
+
+        let mut h = a.header.clone();
+        h.hqc_ct[0] ^= 0x80;
+        assert_ne!(a.sk, respond(&bob, &bob_keys, &h).unwrap().sk);
+
+        assert_eq!(a.sk, respond(&bob, &bob_keys, &a.header).unwrap().sk);
+    }
+
+    #[test]
+    fn a_swapped_hqc_key_breaks_the_signed_prekey() {
+        let bob = Identity::generate();
+        let mut keys = PrekeySecrets::default();
+        let (mut spk, _) = keys.rotate(&bob);
+        spk.verify(bob.public()).unwrap();
+        spk.hqc = crate::primitives::HqcKey::generate().public().to_vec();
+        assert_eq!(spk.verify(bob.public()), Err(Error::BadSignature));
     }
 
     #[test]

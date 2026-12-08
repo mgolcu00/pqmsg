@@ -1,9 +1,10 @@
 //! Identities and prekeys.
 //!
-//! An identity is a hybrid signing key (Ed25519 + ML-DSA-65) and an X25519
+//! An identity is a hybrid signing key (ECDSA P-384 + ML-DSA-87) and a P-384
 //! key. Prekeys are what a user publishes so that others can start a session
-//! while they are offline: a signed X25519 prekey, a signed ML-KEM-768
-//! "last resort" prekey, and batches of one-time keys of both kinds.
+//! while they are offline: a signed prekey that pairs a P-384 key with an
+//! HQC-256 key, a signed ML-KEM-1024 "last resort" prekey, and batches of
+//! one-time keys of both P-384 and ML-KEM-1024.
 
 use std::collections::BTreeMap;
 
@@ -11,35 +12,41 @@ use pqmsg_proto::{Decode, Encode, Reader, UserId, Writer, codec};
 
 use crate::Error;
 use crate::primitives::{
-    DhKey, KemKey, MLDSA_PK_LEN, MLDSA_SIG_LEN, MLKEM_PK_LEN, Signature, SigningKey, VerifyingKey, sha256,
+    DhKey, DhPublic, HQC_PK_LEN, HqcKey, KemKey, MLDSA_PK_LEN, MLDSA_SIG_LEN, MLKEM_PK_LEN, Signature, SigningKey,
+    VerifyingKey, sha256,
 };
 
-const DOMAIN_SIGNED_PREKEY: &str = "pqmsg/v1/signed-prekey";
-const DOMAIN_PQ_PREKEY: &str = "pqmsg/v1/pq-prekey";
+const DOMAIN_SIGNED_PREKEY: &str = "pqmsg/v2/signed-prekey";
+const DOMAIN_PQ_PREKEY: &str = "pqmsg/v2/pq-prekey";
+
+/// Restores a P-384 key from storage.
+pub(crate) fn dh_from_secret(r: &mut Reader<'_>) -> codec::Result<DhKey> {
+    DhKey::from_secret(r.array()?).map_err(|_| codec::DecodeError::Invalid("P-384 secret scalar"))
+}
 
 // ---------------------------------------------------------------- encodings of primitives
 
 impl Encode for VerifyingKey {
     fn encode(&self, w: &mut Writer) {
-        w.fixed(&self.ed).bytes(&self.dsa);
+        w.fixed(&self.ec).bytes(&self.dsa);
     }
 }
 
 impl Decode for VerifyingKey {
     fn decode(r: &mut Reader<'_>) -> codec::Result<Self> {
-        Ok(Self { ed: r.array()?, dsa: r.bytes_exact(MLDSA_PK_LEN)?.to_vec() })
+        Ok(Self { ec: r.array()?, dsa: r.bytes_exact(MLDSA_PK_LEN)?.to_vec() })
     }
 }
 
 impl Encode for Signature {
     fn encode(&self, w: &mut Writer) {
-        w.fixed(&self.ed).bytes(&self.dsa);
+        w.fixed(&self.ec).bytes(&self.dsa);
     }
 }
 
 impl Decode for Signature {
     fn decode(r: &mut Reader<'_>) -> codec::Result<Self> {
-        Ok(Self { ed: r.array()?, dsa: r.bytes_exact(MLDSA_SIG_LEN)?.to_vec() })
+        Ok(Self { ec: r.array()?, dsa: r.bytes_exact(MLDSA_SIG_LEN)?.to_vec() })
     }
 }
 
@@ -49,7 +56,7 @@ impl Decode for Signature {
 #[derive(Clone, PartialEq, Eq)]
 pub struct PublicIdentity {
     pub sign: VerifyingKey,
-    pub dh: [u8; 32],
+    pub dh: DhPublic,
 }
 
 impl PublicIdentity {
@@ -63,7 +70,7 @@ impl PublicIdentity {
 
     /// SHA-256 of the encoded identity.
     pub fn fingerprint(&self) -> [u8; 32] {
-        sha256(&[b"pqmsg/v1/identity", &self.to_bytes()])
+        sha256(&[b"pqmsg/v2/identity", &self.to_bytes()])
     }
 }
 
@@ -114,54 +121,59 @@ impl Identity {
 
 impl Encode for Identity {
     fn encode(&self, w: &mut Writer) {
-        let (ed, dsa) = self.sign.seeds();
-        w.fixed(&ed).fixed(&dsa).fixed(&self.dh.secret_bytes());
+        let (ec, dsa) = self.sign.secrets();
+        w.fixed(&ec).fixed(&dsa).fixed(&self.dh.secret_bytes());
     }
 }
 
 impl Decode for Identity {
     fn decode(r: &mut Reader<'_>) -> codec::Result<Self> {
-        let sign = SigningKey::from_seeds(r.array()?, r.array()?);
-        let dh = DhKey::from_secret(r.array()?);
+        let sign = SigningKey::from_secrets(r.array()?, r.array()?)
+            .map_err(|_| codec::DecodeError::Invalid("P-384 signing key"))?;
+        let dh = dh_from_secret(r)?;
         Ok(Self::from_parts(sign, dh))
     }
 }
 
 // ---------------------------------------------------------------- public prekeys
 
-/// A medium-term X25519 prekey, signed by the identity.
+/// A medium-term prekey, signed by the identity: a P-384 key and an HQC-256
+/// key that every new session with this user encapsulates to. The HQC key
+/// adds a third, code-based secret to each session, next to the curve and
+/// the lattice ones.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SignedPrekey {
     pub id: u32,
-    pub public: [u8; 32],
+    pub public: DhPublic,
+    pub hqc: Vec<u8>,
     pub sig: Signature,
 }
 
 impl SignedPrekey {
-    fn signed_bytes(id: u32, public: &[u8; 32]) -> Vec<u8> {
+    fn signed_bytes(id: u32, public: &DhPublic, hqc: &[u8]) -> Vec<u8> {
         let mut w = Writer::new();
-        w.u32(id).fixed(public);
+        w.u32(id).fixed(public).fixed(hqc);
         w.into_bytes()
     }
 
     pub fn verify(&self, identity: &PublicIdentity) -> Result<(), Error> {
-        identity.sign.verify(DOMAIN_SIGNED_PREKEY, &Self::signed_bytes(self.id, &self.public), &self.sig)
+        identity.sign.verify(DOMAIN_SIGNED_PREKEY, &Self::signed_bytes(self.id, &self.public, &self.hqc), &self.sig)
     }
 }
 
 impl Encode for SignedPrekey {
     fn encode(&self, w: &mut Writer) {
-        w.u32(self.id).fixed(&self.public).put(&self.sig);
+        w.u32(self.id).fixed(&self.public).bytes(&self.hqc).put(&self.sig);
     }
 }
 
 impl Decode for SignedPrekey {
     fn decode(r: &mut Reader<'_>) -> codec::Result<Self> {
-        Ok(Self { id: r.u32()?, public: r.array()?, sig: r.get()? })
+        Ok(Self { id: r.u32()?, public: r.array()?, hqc: r.bytes_exact(HQC_PK_LEN)?.to_vec(), sig: r.get()? })
     }
 }
 
-/// A signed ML-KEM-768 prekey. One-time ones are deleted after use; the
+/// A signed ML-KEM-1024 prekey. One-time ones are deleted after use; the
 /// last-resort one is reused until it is replaced.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PqPrekey {
@@ -195,12 +207,12 @@ impl Decode for PqPrekey {
     }
 }
 
-/// A one-time X25519 prekey. Unsigned, as in X3DH: it only adds forward
+/// A one-time P-384 prekey. Unsigned, as in X3DH: it only adds forward
 /// secrecy, and the signed keys already authenticate the bundle.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OneTimePrekey {
     pub id: u32,
-    pub public: [u8; 32],
+    pub public: DhPublic,
 }
 
 impl Encode for OneTimePrekey {
@@ -260,7 +272,7 @@ pub struct PrekeySecrets {
     next_id: u32,
     /// Current signed prekey last; older ones are kept for a while so that
     /// sessions started just before a rotation still work.
-    signed: Vec<(u32, DhKey)>,
+    signed: Vec<(u32, DhKey, HqcKey)>,
     pq_last_resort: Vec<(u32, KemKey)>,
     one_time: BTreeMap<u32, DhKey>,
     pq_one_time: BTreeMap<u32, KemKey>,
@@ -275,17 +287,19 @@ impl PrekeySecrets {
         self.next_id
     }
 
-    /// Makes a new signed X25519 prekey and a new last-resort ML-KEM prekey.
+    /// Makes a new signed P-384 + HQC prekey and a new last-resort ML-KEM prekey.
     pub fn rotate(&mut self, identity: &Identity) -> (SignedPrekey, PqPrekey) {
         let id = self.next_id();
         let key = DhKey::generate();
+        let hqc = HqcKey::generate();
         let public = key.public();
-        let sig = identity.sign.sign(DOMAIN_SIGNED_PREKEY, &SignedPrekey::signed_bytes(id, &public));
-        self.signed.push((id, key));
+        let hqc_public = hqc.public().to_vec();
+        let sig = identity.sign.sign(DOMAIN_SIGNED_PREKEY, &SignedPrekey::signed_bytes(id, &public, &hqc_public));
+        self.signed.push((id, key, hqc));
         if self.signed.len() > KEEP_OLD + 1 {
             self.signed.remove(0);
         }
-        let spk = SignedPrekey { id, public, sig };
+        let spk = SignedPrekey { id, public, hqc: hqc_public, sig };
 
         let pq = self.make_pq(identity, true);
         (spk, pq)
@@ -324,8 +338,8 @@ impl PrekeySecrets {
         !self.signed.is_empty()
     }
 
-    pub(crate) fn signed(&self, id: u32) -> Option<&DhKey> {
-        self.signed.iter().find(|(i, _)| *i == id).map(|(_, k)| k)
+    pub(crate) fn signed(&self, id: u32) -> Option<(&DhKey, &HqcKey)> {
+        self.signed.iter().find(|(i, _, _)| *i == id).map(|(_, k, h)| (k, h))
     }
 
     pub(crate) fn pq(&self, id: u32) -> Option<&KemKey> {
@@ -353,8 +367,8 @@ impl PrekeySecrets {
 impl Encode for PrekeySecrets {
     fn encode(&self, w: &mut Writer) {
         w.u32(self.next_id)
-            .list(&self.signed, |w, (id, k)| {
-                w.u32(*id).fixed(&k.secret_bytes());
+            .list(&self.signed, |w, (id, k, h)| {
+                w.u32(*id).fixed(&k.secret_bytes()).fixed(&h.seed());
             })
             .list(&self.pq_last_resort, |w, (id, k)| {
                 w.u32(*id).fixed(&k.seed());
@@ -374,9 +388,9 @@ impl Decode for PrekeySecrets {
     fn decode(r: &mut Reader<'_>) -> codec::Result<Self> {
         const MAX: usize = 100_000;
         let next_id = r.u32()?;
-        let signed = r.list(MAX, |r| Ok((r.u32()?, DhKey::from_secret(r.array()?))))?;
+        let signed = r.list(MAX, |r| Ok((r.u32()?, dh_from_secret(r)?, HqcKey::from_seed(r.array()?))))?;
         let pq_last_resort = r.list(MAX, |r| Ok((r.u32()?, KemKey::from_seed(r.array()?))))?;
-        let one_time = r.list(MAX, |r| Ok((r.u32()?, DhKey::from_secret(r.array()?))))?.into_iter().collect();
+        let one_time = r.list(MAX, |r| Ok((r.u32()?, dh_from_secret(r)?)))?.into_iter().collect();
         let pq_one_time = r.list(MAX, |r| Ok((r.u32()?, KemKey::from_seed(r.array()?))))?.into_iter().collect();
         Ok(Self { next_id, signed, pq_last_resort, one_time, pq_one_time })
     }
@@ -415,7 +429,8 @@ mod tests {
 
         let s2 = PrekeySecrets::from_bytes(&s.to_bytes()).unwrap();
         assert_eq!(s2.one_time_left(), (3, 3));
-        assert_eq!(s2.signed(spk.id).unwrap().public(), spk.public);
+        assert_eq!(s2.signed(spk.id).unwrap().0.public(), spk.public);
+        assert_eq!(s2.signed(spk.id).unwrap().1.public(), spk.hqc.as_slice());
     }
 
     #[test]

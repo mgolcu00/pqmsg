@@ -4,16 +4,18 @@
 //! handshake, in the style of a Noise pattern with a KEM added at each step:
 //!
 //! ```text
-//! server -> client   ServerHello   S (X25519), S_kem (ML-KEM-768)            in the clear
-//! client -> server   ClientHello   e, e_kem, ct_s = Encaps(S_kem)            mix DH(e,S), ss_s
-//! server -> client   ServerReply   e', ct_e = Encaps(e_kem), confirm tag     mix DH(e',e), ss_e
+//! server -> client   ServerHello   S (P-384), S_kem (ML-KEM-1024), S_hqc (HQC-256)   in the clear
+//! client -> server   ClientHello   e, e_kem, ct_s = Encaps(S_kem),                   mix DH(e,S), ss_s, ss_h
+//!                                  ct_h = Encaps(S_hqc)
+//! server -> client   ServerReply   e', ct_e = Encaps(e_kem), confirm tag             mix DH(e',e), ss_e
 //! client -> server   ClientAuth    Enc(identity, Sign(transcript hash))
 //! ```
 //!
-//! The session keys depend on two X25519 agreements and two ML-KEM-768
-//! secrets: one with the server's static key (authenticates the server) and
-//! one with fresh ephemeral keys (forward secrecy). Recording the handshake
-//! and breaking X25519 later is not enough to read the traffic.
+//! The session keys depend on secrets from three unrelated kinds of
+//! mathematics: two P-384 agreements, two ML-KEM-1024 secrets and one
+//! HQC-256 secret. The static ones authenticate the server; the ephemeral
+//! ones give forward secrecy. Recording the handshake and later breaking
+//! any two of the three families is not enough to read the traffic.
 //!
 //! The client proves who it is by signing the transcript hash with its
 //! hybrid identity key. The identity travels encrypted, so a passive
@@ -23,14 +25,17 @@ use pqmsg_proto::id::base32;
 use pqmsg_proto::{Decode, Encode, Reader, Writer, codec};
 
 use crate::Error;
+use crate::keys::dh_from_secret;
 use crate::keys::{Identity, PublicIdentity};
 use crate::primitives::{
-    AEAD_TAG_LEN, DhKey, KemKey, MLKEM_CT_LEN, MLKEM_PK_LEN, Signature, hkdf, kem_encapsulate, open, seal, sha256,
+    AEAD_TAG_LEN, DhKey, DhPublic, HQC_CT_LEN, HQC_PK_LEN, HqcKey, KemKey, MLKEM_CT_LEN, MLKEM_PK_LEN, Signature, hkdf,
+    hqc_encapsulate, kem_encapsulate, open, seal, sha256,
 };
 
-const PROTOCOL: &[u8] = b"pqmsg/v1/transport X25519+ML-KEM-768 ChaCha20-Poly1305 SHA-256";
-const CLIENT_AUTH: &str = "pqmsg/v1/transport/client-auth";
-const VERSION: u8 = 1;
+const PROTOCOL: &[u8] = b"pqmsg/v2/transport P-384+ML-KEM-1024+HQC-256 ChaCha20-Poly1305 SHA-256";
+const CLIENT_AUTH: &str = "pqmsg/v2/transport/client-auth";
+/// Version 2: P-384, ML-KEM-1024 and HQC-256 (pqmsg 0.2).
+pub const VERSION: u8 = 2;
 
 /// The largest frame either side accepts.
 pub const MAX_FRAME: usize = 1 << 20;
@@ -57,7 +62,7 @@ impl Symmetric {
     }
 
     fn mix_key(&mut self, ikm: &[u8]) {
-        let out: [u8; 64] = hkdf(&self.ck, ikm, b"pqmsg/v1/transport/mix");
+        let out: [u8; 64] = hkdf(&self.ck, ikm, b"pqmsg/v2/transport/mix");
         self.ck.copy_from_slice(&out[..32]);
         self.k = Some(out[32..].try_into().expect("32 bytes"));
         self.n = 0;
@@ -81,7 +86,7 @@ impl Symmetric {
 
     /// Two directional keys: client-to-server, then server-to-client.
     fn split(&self) -> ([u8; 32], [u8; 32]) {
-        let out: [u8; 64] = hkdf(&self.ck, &self.h, b"pqmsg/v1/transport/split");
+        let out: [u8; 64] = hkdf(&self.ck, &self.h, b"pqmsg/v2/transport/split");
         (out[..32].try_into().expect("32 bytes"), out[32..].try_into().expect("32 bytes"))
     }
 }
@@ -99,16 +104,17 @@ fn nonce(n: u64) -> [u8; 12] {
 pub struct ServerKeys {
     dh: DhKey,
     kem: KemKey,
+    hqc: HqcKey,
 }
 
 impl ServerKeys {
     pub fn generate() -> Self {
-        Self { dh: DhKey::generate(), kem: KemKey::generate() }
+        Self { dh: DhKey::generate(), kem: KemKey::generate(), hqc: HqcKey::generate() }
     }
 
     /// The hello every connection starts with.
     pub fn hello(&self) -> ServerHello {
-        ServerHello { dh: self.dh.public(), kem: self.kem.public().to_vec() }
+        ServerHello { dh: self.dh.public(), kem: self.kem.public().to_vec(), hqc: self.hqc.public().to_vec() }
     }
 
     pub fn fingerprint(&self) -> String {
@@ -118,7 +124,7 @@ impl ServerKeys {
 
 impl Encode for ServerKeys {
     fn encode(&self, w: &mut Writer) {
-        w.u8(VERSION).fixed(&self.dh.secret_bytes()).fixed(&self.kem.seed());
+        w.u8(VERSION).fixed(&self.dh.secret_bytes()).fixed(&self.kem.seed()).fixed(&self.hqc.seed());
     }
 }
 
@@ -127,7 +133,7 @@ impl Decode for ServerKeys {
         if r.u8()? != VERSION {
             return Err(codec::DecodeError::Invalid("server key version"));
         }
-        Ok(Self { dh: DhKey::from_secret(r.array()?), kem: KemKey::from_seed(r.array()?) })
+        Ok(Self { dh: dh_from_secret(r)?, kem: KemKey::from_seed(r.array()?), hqc: HqcKey::from_seed(r.array()?) })
     }
 }
 
@@ -135,35 +141,40 @@ impl Decode for ServerKeys {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServerHello {
-    pub dh: [u8; 32],
+    pub dh: DhPublic,
     pub kem: Vec<u8>,
+    pub hqc: Vec<u8>,
 }
 
 impl ServerHello {
     /// 32 base32 characters (160 bits) naming the server's static keys.
     /// Clients pin it on first use, or are given it ahead of time.
     pub fn fingerprint(&self) -> String {
-        let h = sha256(&[b"pqmsg/v1/server", &self.dh, &self.kem]);
+        let h = sha256(&[b"pqmsg/v2/server", &self.dh, &self.kem, &self.hqc]);
         base32(&h[..20])
     }
 }
 
 impl Encode for ServerHello {
     fn encode(&self, w: &mut Writer) {
-        w.u8(VERSION).u8(1).fixed(&self.dh).bytes(&self.kem);
+        w.u8(VERSION).u8(1).fixed(&self.dh).bytes(&self.kem).bytes(&self.hqc);
     }
 }
 
 impl Decode for ServerHello {
     fn decode(r: &mut Reader<'_>) -> codec::Result<Self> {
         expect_header(r, 1)?;
-        Ok(Self { dh: r.array()?, kem: r.bytes_exact(MLKEM_PK_LEN)?.to_vec() })
+        Ok(Self {
+            dh: r.array()?,
+            kem: r.bytes_exact(MLKEM_PK_LEN)?.to_vec(),
+            hqc: r.bytes_exact(HQC_PK_LEN)?.to_vec(),
+        })
     }
 }
 
 fn expect_header(r: &mut Reader<'_>, kind: u8) -> codec::Result<()> {
     if r.u8()? != VERSION {
-        return Err(codec::DecodeError::Invalid("protocol version"));
+        return Err(codec::DecodeError::Invalid("protocol version: client and server run different pqmsg versions"));
     }
     if r.u8()? != kind {
         return Err(codec::DecodeError::Invalid("unexpected handshake message"));
@@ -172,14 +183,15 @@ fn expect_header(r: &mut Reader<'_>, kind: u8) -> codec::Result<()> {
 }
 
 struct ClientHello {
-    e: [u8; 32],
+    e: DhPublic,
     e_kem: Vec<u8>,
     ct_s: Vec<u8>,
+    ct_h: Vec<u8>,
 }
 
 impl Encode for ClientHello {
     fn encode(&self, w: &mut Writer) {
-        w.u8(VERSION).u8(2).fixed(&self.e).bytes(&self.e_kem).bytes(&self.ct_s);
+        w.u8(VERSION).u8(2).fixed(&self.e).bytes(&self.e_kem).bytes(&self.ct_s).bytes(&self.ct_h);
     }
 }
 
@@ -190,12 +202,13 @@ impl Decode for ClientHello {
             e: r.array()?,
             e_kem: r.bytes_exact(MLKEM_PK_LEN)?.to_vec(),
             ct_s: r.bytes_exact(MLKEM_CT_LEN)?.to_vec(),
+            ct_h: r.bytes_exact(HQC_CT_LEN)?.to_vec(),
         })
     }
 }
 
 struct ServerReply {
-    e: [u8; 32],
+    e: DhPublic,
     ct_e: Vec<u8>,
     confirm: Vec<u8>,
 }
@@ -230,7 +243,7 @@ impl Encode for ClientAuth {
 impl Decode for ClientAuth {
     fn decode(r: &mut Reader<'_>) -> codec::Result<Self> {
         expect_header(r, 4)?;
-        Ok(Self { sealed: r.bytes_max(16 * 1024)?.to_vec() })
+        Ok(Self { sealed: r.bytes_max(32 * 1024)?.to_vec() })
     }
 }
 
@@ -238,6 +251,7 @@ fn prologue(hello: &ServerHello) -> Symmetric {
     let mut s = Symmetric::new();
     s.mix_hash(&hello.dh);
     s.mix_hash(&hello.kem);
+    s.mix_hash(&hello.hqc);
     s
 }
 
@@ -271,8 +285,11 @@ impl ClientHandshake {
         let (ct_s, ss_s) = kem_encapsulate(&hello.kem)?;
         sym.mix_hash(&ct_s);
         sym.mix_key(&ss_s);
+        let (ct_h, ss_h) = hqc_encapsulate(&hello.hqc)?;
+        sym.mix_hash(&ct_h);
+        sym.mix_key(&ss_h);
 
-        let msg = ClientHello { e: e.public(), e_kem: e_kem.public().to_vec(), ct_s }.to_bytes();
+        let msg = ClientHello { e: e.public(), e_kem: e_kem.public().to_vec(), ct_s, ct_h }.to_bytes();
         Ok((Self { sym, e, e_kem, fingerprint }, msg))
     }
 
@@ -289,8 +306,8 @@ impl ClientHandshake {
         self.sym.mix_key(&self.e.dh(&reply.e)?);
         self.sym.mix_hash(&reply.ct_e);
         self.sym.mix_key(&self.e_kem.decapsulate(&reply.ct_e)?);
-        // Key confirmation: only a server holding both static secrets can
-        // produce this tag.
+        // Key confirmation: only a server holding all three static secrets
+        // can produce this tag.
         self.sym.decrypt_and_hash(&reply.confirm)?;
 
         let sig = identity.sign.sign(CLIENT_AUTH, &self.sym.h);
@@ -321,6 +338,8 @@ impl ServerHandshake {
         sym.mix_key(&keys.dh.dh(&hello.e)?);
         sym.mix_hash(&hello.ct_s);
         sym.mix_key(&keys.kem.decapsulate(&hello.ct_s)?);
+        sym.mix_hash(&hello.ct_h);
+        sym.mix_key(&keys.hqc.decapsulate(&hello.ct_h)?);
 
         let e = DhKey::generate();
         sym.mix_hash(&e.public());

@@ -1,8 +1,11 @@
 //! Cryptography for pqmsg.
 //!
-//! Every key agreement is hybrid: X25519 and ML-KEM-768 secrets are both fed
-//! into the key derivation, so a session stays secret as long as either one
-//! holds. Identity signatures are hybrid too (Ed25519 and ML-DSA-65).
+//! pqmsg does not bet on one kind of mathematics. Every session key is
+//! derived from secrets of three unrelated families: elliptic curves
+//! (P-384), structured lattices (ML-KEM-1024) and error-correcting codes
+//! (HQC-256), so it stays secret as long as any one of them holds. The
+//! ratchet renews the curve and lattice secrets on every reply. Identity
+//! signatures are hybrid too (ECDSA P-384 and ML-DSA-87).
 
 #![forbid(unsafe_code)]
 

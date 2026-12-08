@@ -1,19 +1,22 @@
-//! A Double Ratchet with an ML-KEM-768 step in every turn.
+//! A Double Ratchet with an ML-KEM-1024 step in every turn.
 //!
-//! The classic Double Ratchet (Signal) mixes a fresh X25519 agreement into
-//! the root key each time the conversation changes direction. Here each turn
-//! also encapsulates a fresh ML-KEM-768 secret to the peer's current KEM key,
-//! and the root key takes both:
+//! The classic Double Ratchet (Signal) mixes a fresh Diffie-Hellman
+//! agreement into the root key each time the conversation changes
+//! direction. Here the agreement is P-384, and each turn also encapsulates a
+//! fresh ML-KEM-1024 secret to the peer's current KEM key; the root key
+//! takes both:
 //!
 //! ```text
 //! RK', CK = HKDF(salt = RK, ikm = DH(our_new, their_current) || ML-KEM shared secret)
 //! ```
 //!
-//! So healing after a key compromise does not depend on X25519 alone: an
-//! attacker would need to break both to follow the conversation forward.
+//! So healing after a key compromise does not depend on one kind of
+//! mathematics: an attacker would need to break both to follow the
+//! conversation forward. The HQC secret from PQXDH sits at the root of the
+//! chain, so every key derived from it inherits it.
 //!
-//! Every message carries the sender's current ML-KEM public key (1184 bytes)
-//! and, from the second turn on, the ciphertext for this turn (1088 bytes),
+//! Every message carries the sender's current ML-KEM public key (1568 bytes)
+//! and, from the second turn on, the ciphertext for this turn (1568 bytes),
 //! so any single message can start a new receiving chain.
 
 use std::collections::VecDeque;
@@ -21,23 +24,26 @@ use std::collections::VecDeque;
 use pqmsg_proto::{Decode, Encode, Reader, Writer, codec};
 
 use crate::Error;
-use crate::primitives::{DhKey, KemKey, MLKEM_CT_LEN, MLKEM_PK_LEN, hkdf, hmac_sha256, kem_encapsulate, open, seal};
+use crate::keys::dh_from_secret;
+use crate::primitives::{
+    DH_SS_LEN, DhKey, DhPublic, KemKey, MLKEM_CT_LEN, MLKEM_PK_LEN, hkdf, hmac_sha256, kem_encapsulate, open, seal,
+};
 
 /// Most message keys one chain may skip at a time.
 pub const MAX_SKIP: u32 = 1000;
 /// Most skipped message keys kept per session.
 pub const MAX_STORED_SKIPPED: usize = 2000;
 
-const ROOT_INFO: &[u8] = b"pqmsg/v1/ratchet/root";
-const MESSAGE_INFO: &[u8] = b"pqmsg/v1/ratchet/message";
+const ROOT_INFO: &[u8] = b"pqmsg/v2/ratchet/root";
+const MESSAGE_INFO: &[u8] = b"pqmsg/v2/ratchet/message";
 
 /// The cleartext header of a ratchet message. It is authenticated as
 /// associated data, not encrypted.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Header {
-    /// Sender's current X25519 ratchet key.
-    pub dh: [u8; 32],
-    /// Sender's current ML-KEM-768 public key; the reply encapsulates to it.
+    /// Sender's current P-384 ratchet key.
+    pub dh: DhPublic,
+    /// Sender's current ML-KEM-1024 public key; the reply encapsulates to it.
     pub kem_pk: Vec<u8>,
     /// ML-KEM ciphertext to the receiver's last KEM key, if this chain has one.
     pub kem_ct: Option<Vec<u8>>,
@@ -92,7 +98,7 @@ impl Decode for Message {
 
 #[derive(Clone)]
 struct Skipped {
-    dh: [u8; 32],
+    dh: DhPublic,
     n: u32,
     mk: [u8; 32],
 }
@@ -103,7 +109,7 @@ pub struct Ratchet {
     rk: [u8; 32],
     dhs: DhKey,
     kems: Option<KemKey>,
-    dhr: Option<[u8; 32]>,
+    dhr: Option<DhPublic>,
     /// The ciphertext for our current sending chain, sent in every header.
     send_ct: Option<Vec<u8>>,
     cks: Option<[u8; 32]>,
@@ -114,8 +120,8 @@ pub struct Ratchet {
     skipped: VecDeque<Skipped>,
 }
 
-fn kdf_rk(rk: &[u8; 32], dh: &[u8; 32], kem_ss: Option<&[u8; 32]>) -> ([u8; 32], [u8; 32]) {
-    let mut ikm = Vec::with_capacity(65);
+fn kdf_rk(rk: &[u8; 32], dh: &[u8; DH_SS_LEN], kem_ss: Option<&[u8; 32]>) -> ([u8; 32], [u8; 32]) {
+    let mut ikm = Vec::with_capacity(DH_SS_LEN + 33);
     ikm.extend_from_slice(dh);
     match kem_ss {
         Some(ss) => {
@@ -147,7 +153,7 @@ fn aad(ad: &[u8], header: &Header) -> Vec<u8> {
 impl Ratchet {
     /// The initiator's state after PQXDH. `their_spk` is the responder's
     /// signed prekey, which serves as their first ratchet key.
-    pub fn initiator(sk: [u8; 32], their_spk: [u8; 32]) -> Result<Self, Error> {
+    pub fn initiator(sk: [u8; 32], their_spk: DhPublic) -> Result<Self, Error> {
         let dhs = DhKey::generate();
         let (rk, cks) = kdf_rk(&sk, &dhs.dh(&their_spk)?, None);
         Ok(Self {
@@ -328,7 +334,7 @@ impl Decode for Ratchet {
     fn decode(r: &mut Reader<'_>) -> codec::Result<Self> {
         Ok(Self {
             rk: r.array()?,
-            dhs: DhKey::from_secret(r.array()?),
+            dhs: dh_from_secret(r)?,
             kems: r.opt(|r| r.array().map(KemKey::from_seed))?,
             dhr: r.opt(Reader::array)?,
             send_ct: r.opt(|r| r.bytes_exact(MLKEM_CT_LEN).map(<[u8]>::to_vec))?,
