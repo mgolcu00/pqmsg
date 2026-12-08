@@ -7,9 +7,11 @@ use pqmsg_crypto::keys::{Identity, PrekeySecrets, PublicIdentity};
 use pqmsg_crypto::session::Session;
 use pqmsg_proto::{Decode, DecodeError, Encode, Reader, UserId, Writer, codec};
 
+use crate::engine::{IncomingMessage, MAX_INBOX};
+
 /// Version 2 (pqmsg 0.2) changed every key type; a version 1 state cannot be
-/// carried over.
-const STATE_VERSION: u8 = 2;
+/// carried over. Version 3 (0.2.1) adds the inbox; version 2 still loads.
+const STATE_VERSION: u8 = 3;
 /// Sessions kept per peer (more than one only after simultaneous starts).
 pub const MAX_SESSIONS_PER_PEER: usize = 3;
 
@@ -31,6 +33,8 @@ pub struct ClientState {
     pub handle: Option<String>,
     pub(crate) sessions: BTreeMap<UserId, Vec<Session>>,
     pub(crate) contacts: BTreeMap<UserId, Contact>,
+    /// Decrypted messages the application has not confirmed yet.
+    pub(crate) inbox: Vec<IncomingMessage>,
 }
 
 impl ClientState {
@@ -43,11 +47,17 @@ impl ClientState {
             handle: None,
             sessions: BTreeMap::new(),
             contacts: BTreeMap::new(),
+            inbox: Vec::new(),
         }
     }
 
     pub fn user_id(&self) -> UserId {
         self.identity.user_id()
+    }
+
+    /// Messages decrypted but not yet confirmed by the application.
+    pub fn unconfirmed(&self) -> &[IncomingMessage] {
+        &self.inbox
     }
 
     pub fn contacts(&self) -> impl Iterator<Item = (&UserId, &Contact)> {
@@ -94,13 +104,17 @@ impl Encode for ClientState {
                 })
                 .put(&c.identity);
         });
+        w.list(&self.inbox, |w, m| {
+            w.put(m);
+        });
     }
 }
 
 impl Decode for ClientState {
     fn decode(r: &mut Reader<'_>) -> codec::Result<Self> {
-        match r.u8()? {
-            STATE_VERSION => {}
+        let version = r.u8()?;
+        match version {
+            2 | STATE_VERSION => {}
             1 => {
                 return Err(DecodeError::Invalid(
                     "state from pqmsg 0.1, whose keys 0.2 no longer uses; make a new one",
@@ -126,6 +140,27 @@ impl Decode for ClientState {
             })?
             .into_iter()
             .collect();
-        Ok(Self { identity, prekeys, server_pin, handle, sessions, contacts })
+        let inbox = if version >= 3 { r.list(MAX_INBOX, Reader::get)? } else { Vec::new() };
+        Ok(Self { identity, prekeys, server_pin, handle, sessions, contacts, inbox })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pqmsg_0_2_0_state_still_loads() {
+        // 0.2.0 wrote version 2, without the inbox (an empty list is one 0 byte).
+        let s = ClientState::new();
+        let mut old = s.to_bytes();
+        assert_eq!(old.pop(), Some(0));
+        old[0] = 2;
+        let loaded = ClientState::from_bytes(&old).unwrap();
+        assert_eq!(loaded.user_id(), s.user_id());
+        assert!(loaded.unconfirmed().is_empty());
+
+        old[0] = 1;
+        assert!(ClientState::from_bytes(&old).is_err());
     }
 }

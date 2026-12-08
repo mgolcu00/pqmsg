@@ -9,6 +9,12 @@
 //! it before sending the frames that follow: acknowledgements tell the
 //! server it may delete messages, so the ratchet state that read them must
 //! already be saved.
+//!
+//! Incoming messages are delivered at least once. A decrypted message is
+//! kept in the saved state (the inbox) until the host calls
+//! [`Engine::confirm`], which it does once the application has the message.
+//! If the process stops in between, a new engine built from the saved state
+//! emits the message again. Use [`IncomingMessage::id`] to drop duplicates.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
@@ -28,6 +34,9 @@ const PREKEY_BATCH: usize = 25;
 const PREKEY_LOW: u32 = 8;
 /// Largest message text, in bytes.
 pub const MAX_TEXT: usize = 64 * 1024;
+/// Most decrypted messages held for the application. When the inbox is
+/// full, new deliveries stay on the server until the host confirms some.
+pub const MAX_INBOX: usize = 10_000;
 
 /// A 16-byte random message id, the same on both ends.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -157,6 +166,44 @@ pub enum Event {
     Fatal(String),
 }
 
+fn put_group(w: &mut Writer, g: &Group) {
+    w.fixed(&g.id).str(&g.name).list(&g.members, |w, m| {
+        w.put(m);
+    });
+}
+
+fn get_group(r: &mut Reader<'_>) -> codec::Result<Group> {
+    Ok(Group { id: r.array()?, name: r.str_max(128)?.to_owned(), members: r.list(256, Reader::get)? })
+}
+
+impl Encode for IncomingMessage {
+    fn encode(&self, w: &mut Writer) {
+        w.fixed(&self.id.0)
+            .put(&self.from)
+            .opt(self.from_handle.as_deref(), |w, h| {
+                w.str(h);
+            })
+            .str(&self.text)
+            .u64(self.sent_at)
+            .u64(self.queued_at)
+            .opt(self.group.as_ref(), put_group);
+    }
+}
+
+impl Decode for IncomingMessage {
+    fn decode(r: &mut Reader<'_>) -> codec::Result<Self> {
+        Ok(Self {
+            id: MessageId(r.array()?),
+            from: r.get()?,
+            from_handle: r.opt(|r| r.str_max(64).map(str::to_owned))?,
+            text: r.str_max(MAX_TEXT)?.to_owned(),
+            sent_at: r.u64()?,
+            queued_at: r.u64()?,
+            group: r.opt(get_group)?,
+        })
+    }
+}
+
 // ---------------------------------------------------------------- payload
 
 const KIND_TEXT: u8 = 1;
@@ -173,11 +220,7 @@ struct Payload {
 
 impl Encode for Payload {
     fn encode(&self, w: &mut Writer) {
-        w.u8(self.kind).fixed(&self.id).u64(self.sent_at).bytes(&self.body).opt(self.group.as_ref(), |w, g| {
-            w.fixed(&g.id).str(&g.name).list(&g.members, |w, m| {
-                w.put(m);
-            });
-        });
+        w.u8(self.kind).fixed(&self.id).u64(self.sent_at).bytes(&self.body).opt(self.group.as_ref(), put_group);
         // Pad to a multiple of 64 bytes so lengths leak less about content.
         let pad = (64 - (w.as_slice().len() + 1) % 64) % 64;
         w.u8(pad as u8).fixed(&[0u8; 64][..pad]);
@@ -191,9 +234,7 @@ impl Decode for Payload {
             id: r.array()?,
             sent_at: r.u64()?,
             body: r.bytes_max(MAX_TEXT)?.to_vec(),
-            group: r.opt(|r| {
-                Ok(Group { id: r.array()?, name: r.str_max(128)?.to_owned(), members: r.list(256, Reader::get)? })
-            })?,
+            group: r.opt(get_group)?,
         };
         let pad = r.u8()? as usize;
         if r.fixed(pad)?.iter().any(|b| *b != 0) {
@@ -255,6 +296,8 @@ pub struct Engine {
 
 impl Engine {
     pub fn new(state: ClientState) -> Self {
+        // Messages the application never confirmed come out again first.
+        let events = state.inbox.iter().cloned().map(Event::Message).collect();
         Self {
             state,
             link: Link::Offline,
@@ -268,7 +311,7 @@ impl Engine {
             failed_ops: HashSet::new(),
             out: VecDeque::new(),
             last_received: "",
-            events: VecDeque::new(),
+            events,
             dirty: false,
             receipts: true,
             clock: || 0,
@@ -320,6 +363,16 @@ impl Engine {
 
     pub fn poll_event(&mut self) -> Option<Event> {
         self.events.pop_front()
+    }
+
+    /// Tells the engine the application has message `id`, so it can leave
+    /// the inbox. Until then it is kept in the saved state and emitted again
+    /// by the next engine built from it. Returns false for an unknown id.
+    pub fn confirm(&mut self, id: &MessageId) -> bool {
+        let Some(i) = self.state.inbox.iter().position(|m| m.id == *id) else { return false };
+        self.state.inbox.remove(i);
+        self.dirty = true;
+        true
     }
 
     /// Safety number with a peer we have a session or contact with.
@@ -608,6 +661,11 @@ impl Engine {
     }
 
     fn on_delivery(&mut self, d: Delivery) {
+        if self.state.inbox.len() >= MAX_INBOX {
+            // Leave it on the server, unread and unacknowledged: it comes
+            // back on the next connection.
+            return;
+        }
         match self.decrypt(&d) {
             Ok(Some(p)) => self.on_payload(&d, p),
             Ok(None) => {}
@@ -693,7 +751,7 @@ impl Engine {
                     self.events.push_back(Event::Undecryptable { from: d.from, reason: "text is not UTF-8".into() });
                     return;
                 };
-                self.events.push_back(Event::Message(IncomingMessage {
+                let m = IncomingMessage {
                     id: MessageId(p.id),
                     from: d.from,
                     from_handle: d.from_handle.clone(),
@@ -701,7 +759,11 @@ impl Engine {
                     sent_at: p.sent_at,
                     queued_at: d.at,
                     group: p.group,
-                }));
+                };
+                // Saved before the acknowledgement goes out (see the module docs).
+                self.state.inbox.push(m.clone());
+                self.dirty = true;
+                self.events.push_back(Event::Message(m));
                 if self.receipts {
                     let receipt = Payload {
                         kind: KIND_RECEIPT,
@@ -853,6 +915,47 @@ mod tests {
             assert_eq!(bytes.len() % 64, 0, "len {}", bytes.len());
             assert_eq!(Payload::from_bytes(&bytes).unwrap(), p);
         }
+    }
+
+    #[test]
+    fn incoming_message_round_trips() {
+        let m = IncomingMessage {
+            id: MessageId([7; 16]),
+            from: UserId([1; 16]),
+            from_handle: Some("bob".into()),
+            text: "hi".into(),
+            sent_at: 5,
+            queued_at: 6,
+            group: Some(Group { id: [2; 16], name: "g".into(), members: vec![UserId([1; 16]), UserId([3; 16])] }),
+        };
+        assert_eq!(IncomingMessage::from_bytes(&m.to_bytes()).unwrap(), m);
+    }
+
+    #[test]
+    fn unconfirmed_messages_come_back_and_confirmed_ones_do_not() {
+        let mut state = ClientState::new();
+        let m = |b| IncomingMessage {
+            id: MessageId([b; 16]),
+            from: UserId([1; 16]),
+            from_handle: None,
+            text: format!("m{b}"),
+            sent_at: 0,
+            queued_at: 0,
+            group: None,
+        };
+        state.inbox = vec![m(1), m(2)];
+        let state = ClientState::from_bytes(&state.to_bytes()).unwrap();
+
+        let mut e = Engine::new(state);
+        assert_eq!(e.poll_event(), Some(Event::Message(m(1))));
+        assert_eq!(e.poll_event(), Some(Event::Message(m(2))));
+        assert!(e.confirm(&MessageId([1; 16])));
+        assert!(!e.confirm(&MessageId([9; 16])));
+        assert!(e.take_dirty());
+
+        let mut e = Engine::new(ClientState::from_bytes(&e.save()).unwrap());
+        assert_eq!(e.poll_event(), Some(Event::Message(m(2))));
+        assert_eq!(e.poll_event(), None);
     }
 
     #[test]

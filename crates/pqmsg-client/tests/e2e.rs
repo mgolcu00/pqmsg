@@ -138,3 +138,50 @@ async fn server_stores_only_ciphertext() {
     let log = std::fs::read(server.db.store().path()).unwrap();
     assert!(!log.windows(secret.len()).any(|w| w == secret.as_bytes()), "plaintext found in the server's data");
 }
+
+/// Waits until the last saved state holds `n` unconfirmed messages.
+async fn saved_unconfirmed(saved: &Arc<Mutex<Vec<u8>>>, n: usize) -> ClientState {
+    for _ in 0..200 {
+        let bytes = saved.lock().unwrap().clone();
+        if let Ok(s) = ClientState::from_bytes(&bytes)
+            && s.unconfirmed().len() == n
+        {
+            return s;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("the state never held {n} unconfirmed message(s)");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_the_app_never_read_survives_a_crash() {
+    let (url, _server) = start_server("crash").await;
+    let (alice, _) = client(&url, "alice").await;
+    let (bob, bob_state) = client(&url, "bob").await;
+
+    // Bob's client decrypts and acknowledges the message, but the program
+    // stops before the application reads it.
+    alice.send_text("@bob", "do not lose me").await.unwrap();
+    let state = saved_unconfirmed(&bob_state, 1).await;
+    drop(bob);
+
+    let mut bob = Client::connect(&url, state, |_| {}).await.unwrap();
+    let m = next_message(&mut bob).await;
+    assert_eq!(m.text, "do not lose me");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_the_app_read_does_not_come_back() {
+    let (url, _server) = start_server("read").await;
+    let (alice, _) = client(&url, "alice").await;
+    let (mut bob, bob_state) = client(&url, "bob").await;
+
+    alice.send_text("@bob", "read me once").await.unwrap();
+    assert_eq!(next_message(&mut bob).await.text, "read me once");
+    let state = saved_unconfirmed(&bob_state, 0).await;
+    drop(bob);
+
+    alice.send_text("@bob", "and then this").await.unwrap();
+    let mut bob = Client::connect(&url, state, |_| {}).await.unwrap();
+    assert_eq!(next_message(&mut bob).await.text, "and then this");
+}

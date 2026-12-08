@@ -11,6 +11,7 @@
  * const alice = await PqmsgClient.connect("ws://localhost:7400");
  * await alice.setHandle("alice");
  * alice.on("message", (m) => console.log(m.fromHandle, m.text));
+ * // Messages arrive at least once: m.id tells duplicates apart.
  * await alice.send("@bob", "hello from the post-quantum side");
  * ```
  */
@@ -113,6 +114,8 @@ export class PqmsgClient {
   private backoff = 500;
   private firstConnect: Pending | null = null;
   private fingerprint = "";
+  /** Messages that arrived before anyone listened for them. */
+  private unheard: IncomingMessage[] = [];
 
   private constructor(
     private url: string,
@@ -154,6 +157,12 @@ export class PqmsgClient {
     let set = this.handlers.get(event);
     if (!set) this.handlers.set(event, (set = new Set()));
     set.add(handler);
+    if (event === "message" && this.unheard.length) {
+      queueMicrotask(() => {
+        for (const m of this.unheard.splice(0)) this.deliver(m);
+        this.pump();
+      });
+    }
     return () => set!.delete(handler);
   }
 
@@ -256,7 +265,12 @@ export class PqmsgClient {
   }
 
   private async pumpOnce(): Promise<void> {
-    for (let ev = this.engine.pollEvent(); ev; ev = this.engine.pollEvent()) this.dispatch(ev);
+    const events = [];
+    for (let ev = this.engine.pollEvent(); ev; ev = this.engine.pollEvent()) events.push(ev);
+    // Save first: listeners only see messages that are already stored.
+    if (this.engine.takeDirty()) await this.store.save(this.engine.save());
+    for (const ev of events) this.dispatch(ev);
+    // Confirmed messages leave the stored inbox.
     if (this.engine.takeDirty()) await this.store.save(this.engine.save());
     for (let f = this.engine.pollTransmitLabeled(); f; f = this.engine.pollTransmitLabeled()) {
       if (this.ws?.readyState !== WebSocket.OPEN) break;
@@ -288,9 +302,26 @@ export class PqmsgClient {
         this.firstConnect = null;
         this.ws?.close();
         return;
+      case "message":
+        this.deliver(ev);
+        return;
       default:
         this.emit(ev.type, ev);
     }
+  }
+
+  /**
+   * Hands a message to the "message" listeners, then confirms it so it
+   * leaves the stored inbox. With no listener yet, it waits for one: a
+   * message that was never shown comes back after a restart.
+   */
+  private deliver(m: IncomingMessage): void {
+    if (!this.handlers.get("message")?.size) {
+      this.unheard.push(m);
+      return;
+    }
+    this.emit("message", m);
+    this.engine.confirm(m.id);
   }
 }
 

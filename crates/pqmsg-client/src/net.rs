@@ -49,6 +49,7 @@ enum Cmd {
     SendGroup(Group, String, Reply),
     Lookup(Target, Reply),
     SafetyNumber(UserId, oneshot::Sender<Option<String>>),
+    Confirm(MessageId),
     UserId(oneshot::Sender<UserId>),
 }
 
@@ -153,8 +154,18 @@ impl Client {
     }
 
     /// The next event: incoming messages, receipts, reconnects, warnings.
+    ///
+    /// A message counts as delivered once this returns it: until then it is
+    /// kept in the saved state, and if the program stops first, it comes
+    /// back the next time the client starts from that state. Delivery is
+    /// at least once; [`IncomingMessage::id`](crate::IncomingMessage) tells
+    /// duplicates apart.
     pub async fn next_event(&mut self) -> Option<Event> {
-        self.events.recv().await
+        let ev = self.events.recv().await?;
+        if let Event::Message(m) = &ev {
+            let _ = self.cmd.send(Cmd::Confirm(m.id));
+        }
+        Some(ev)
     }
 }
 
@@ -290,11 +301,14 @@ impl Driver {
                 },
                 _ = ping.tick() => sock.send(Opcode::Ping, &[]).await.map_err(|e| e.to_string())?,
             }
-            if let Some(fatal) = self.pump_events() {
-                return Err(fatal);
-            }
+            // Save first: the application only sees messages that are
+            // already stored, and the server only hears an acknowledgement
+            // for state that is already stored.
             if self.engine.take_dirty() {
                 (self.save)(&self.engine.save());
+            }
+            if let Some(fatal) = self.pump_events() {
+                return Err(fatal);
             }
             while let Some(frame) = self.engine.poll_transmit() {
                 sock.send(Opcode::Binary, &frame).await.map_err(|e| e.to_string())?;
@@ -314,6 +328,10 @@ impl Driver {
             }
             Cmd::UserId(r) => {
                 let _ = r.send(self.engine.state().user_id());
+                return;
+            }
+            Cmd::Confirm(id) => {
+                self.engine.confirm(&id);
                 return;
             }
         };

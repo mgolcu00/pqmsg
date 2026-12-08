@@ -203,6 +203,15 @@ impl WasmEngine {
         self.engine.poll_event().map(|e| JsValue::from(event_js(e))).unwrap_or(JsValue::NULL)
     }
 
+    /// The application has message `id` (its base32 form); it can leave the
+    /// saved inbox. Until then it is emitted again after a restart.
+    pub fn confirm(&mut self, id: &str) -> bool {
+        let Some(bytes) = pqmsg_proto::id::base32_decode(id).and_then(|b| <[u8; 16]>::try_from(b).ok()) else {
+            return false;
+        };
+        self.engine.confirm(&pqmsg_client::MessageId(bytes))
+    }
+
     #[wasm_bindgen(js_name = takeDirty)]
     pub fn take_dirty(&mut self) -> bool {
         self.engine.take_dirty()
