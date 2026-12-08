@@ -13,9 +13,9 @@ name = "pqmsg"
 path = "src/main.rs"
 
 [dependencies]
-pqmsg-client = { path = "../pqmsg-client", version = "0.1.0" }
-pqmsg-crypto = { path = "../pqmsg-crypto", version = "0.1.0" }
-pqmsg-proto = { path = "../pqmsg-proto", version = "0.1.0" }
+pqmsg-client = { path = "../pqmsg-client", version = "0.2.0" }
+pqmsg-crypto = { path = "../pqmsg-crypto", version = "0.2.0" }
+pqmsg-proto = { path = "../pqmsg-proto", version = "0.2.0" }
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "io-std", "io-util", "time"] }
 
 [lints]

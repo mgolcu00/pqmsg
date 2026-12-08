@@ -14,8 +14,8 @@ default = ["net"]
 net = ["dep:tokio"]
 
 [dependencies]
-pqmsg-proto = { path = "../pqmsg-proto", version = "0.1.0" }
-pqmsg-crypto = { path = "../pqmsg-crypto", version = "0.1.0" }
+pqmsg-proto = { path = "../pqmsg-proto", version = "0.2.0" }
+pqmsg-crypto = { path = "../pqmsg-crypto", version = "0.2.0" }
 tokio = { version = "1.54.1", features = ["rt", "net", "io-util", "sync", "time", "macros"], optional = true }
 
 [dev-dependencies]

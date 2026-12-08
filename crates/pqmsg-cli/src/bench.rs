@@ -4,7 +4,7 @@ use std::hint::black_box;
 use std::time::{Duration, Instant};
 
 use pqmsg_crypto::keys::{Identity, PrekeySecrets, VerifiedBundle};
-use pqmsg_crypto::primitives::{KemKey, SigningKey, kem_encapsulate};
+use pqmsg_crypto::primitives::{DhKey, HqcKey, KemKey, SigningKey, hqc_encapsulate, kem_encapsulate};
 use pqmsg_crypto::session::Session;
 use pqmsg_crypto::transport::{ClientHandshake, ServerHandshake, ServerKeys};
 use pqmsg_proto::Encode;
@@ -47,23 +47,36 @@ pub fn run() {
     println!("{}", bold("pqmsg cryptography on this machine (one core)"));
     println!();
 
-    let kem = KemKey::generate();
-    time("ML-KEM-768 keygen", "FIPS 203", || {
-        black_box(KemKey::generate());
+    let dh = DhKey::generate();
+    let peer = DhKey::generate().public();
+    time("P-384 ECDH", "elliptic curve", || {
+        black_box(dh.dh(&peer).expect("valid key"));
     });
-    time("ML-KEM-768 encapsulate", "", || {
+    let kem = KemKey::generate();
+    time("ML-KEM-1024 encapsulate", "lattice, FIPS 203", || {
         black_box(kem_encapsulate(kem.public()).expect("valid key"));
     });
     let (ct, _) = kem_encapsulate(kem.public()).expect("valid key");
-    time("ML-KEM-768 decapsulate", "", || {
+    time("ML-KEM-1024 decapsulate", "", || {
         black_box(kem.decapsulate(&ct).expect("valid ct"));
     });
+    let hqc = HqcKey::generate();
+    time("HQC-256 keygen", "codes, FIPS 207", || {
+        black_box(HqcKey::generate());
+    });
+    time("HQC-256 encapsulate", "", || {
+        black_box(hqc_encapsulate(hqc.public()).expect("valid key"));
+    });
+    let (hct, _) = hqc_encapsulate(hqc.public()).expect("valid key");
+    time("HQC-256 decapsulate", "", || {
+        black_box(hqc.decapsulate(&hct).expect("valid ct"));
+    });
     let sk = SigningKey::generate();
-    time("Ed25519 + ML-DSA-65 sign", "hybrid, FIPS 204", || {
+    time("ECDSA P-384 + ML-DSA-87 sign", "hybrid, FIPS 204", || {
         black_box(sk.sign("bench", b"message"));
     });
     let sig = sk.sign("bench", b"message");
-    time("Ed25519 + ML-DSA-65 verify", "", || {
+    time("ECDSA P-384 + ML-DSA-87 verify", "", || {
         sk.public().verify("bench", b"message", &sig).expect("valid");
     });
 
@@ -71,7 +84,7 @@ pub fn run() {
     let server = ServerKeys::generate();
     let alice = Identity::generate();
     let hello = server.hello().to_bytes();
-    time("transport handshake", "2x X25519 + 2x ML-KEM, both ends", || {
+    time("link handshake", "2x P-384, 2x ML-KEM, HQC; both ends", || {
         let (c, m1) = ClientHandshake::start(&hello, None).expect("hello");
         let (s, m2) = ServerHandshake::accept(&server, &m1).expect("accept");
         let (m3, _) = c.finish(&m2, &alice).expect("finish");
@@ -81,12 +94,14 @@ pub fn run() {
     let bob = Identity::generate();
     let mut keys = PrekeySecrets::default();
     let b = bundle(&bob, &mut keys);
-    time("PQXDH session start", "4x X25519 + ML-KEM encapsulation", || {
-        black_box(Session::initiate(&alice, &b).expect("init"));
+    time("PQXDH session start", "4x P-384, ML-KEM, HQC; both ends", || {
+        let i = pqmsg_crypto::pqxdh::initiate(&alice, &b).expect("init");
+        black_box(pqmsg_crypto::pqxdh::respond(&bob, &keys, &i.header).expect("respond"));
     });
 
     let mut a = Session::initiate(&alice, &b).expect("init");
-    let first = a.encrypt(b"hi").expect("encrypt");
+    let first = a.encrypt(&[b'x'; 200]).expect("encrypt");
+    let first_len = first.to_bytes().len();
     let pqmsg_crypto::session::Envelope::Init { header, message } = &first else { unreachable!() };
     let (mut bs, _) = Session::respond(&bob, &mut keys, header, message).expect("respond");
     let text = vec![b'x'; 200];
@@ -94,7 +109,7 @@ pub fn run() {
         let e = a.encrypt(&text).expect("encrypt");
         black_box(bs.decrypt(e.message()).expect("decrypt"));
     });
-    time("ratchet turn (reply)", "new X25519 + ML-KEM step each way", || {
+    time("ratchet turn (reply)", "new P-384 + ML-KEM step each way", || {
         let e = bs.encrypt(&text).expect("encrypt");
         a.decrypt(e.message()).expect("decrypt");
         let e = a.encrypt(&text).expect("encrypt");
@@ -105,8 +120,12 @@ pub fn run() {
     println!(
         "  {}",
         dim(&format!(
-            "a 200-byte message is {} bytes on the wire (ML-KEM key and ciphertext ride in every header)",
+            "a 200-byte message is {} bytes on the wire (ML-KEM key and ciphertext ride in every header);",
             e.to_bytes().len()
         ))
+    );
+    println!(
+        "  {}",
+        dim(&format!("the first one, which also starts the session with PQXDH and HQC, is {first_len} bytes"))
     );
 }

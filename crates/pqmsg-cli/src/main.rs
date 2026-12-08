@@ -122,7 +122,7 @@ fn whoami(p: &Profile) -> Result<(), String> {
     println!("{}  {}", dim("server     "), p.server);
     println!("{}  {}", dim("fingerprint"), s.server_pin.as_deref().map(grouped).unwrap_or_else(|| "-".into()));
     let (ot, pq) = s.prekeys.one_time_left();
-    println!("{}  {ot} X25519, {pq} ML-KEM-768", dim("one-time keys"));
+    println!("{}  {ot} P-384, {pq} ML-KEM-1024", dim("one-time keys"));
     Ok(())
 }
 

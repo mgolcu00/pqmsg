@@ -96,7 +96,7 @@ fn run() -> Result<(), String> {
         if let Some(web) = &config.web_root {
             eprintln!("  web           http://{addr}/  (from {})", web.display());
         }
-        eprintln!("  crypto        X25519+ML-KEM-768 transport, PQXDH + ML-KEM ratchet end to end");
+        eprintln!("  crypto        P-384 + ML-KEM-1024 + HQC-256 on every session, link and end to end");
         eprintln!();
         tokio::select! {
             r = serve(server.clone(), listener) => r.map_err(|e| e.to_string()),

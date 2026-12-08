@@ -55,13 +55,13 @@ impl Decode for UserRef {
 /// The server stores these blobs as they are; clients verify the signatures.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct KeyUpload {
-    /// Signed X25519 prekey (replaces the old one when present).
+    /// Signed P-384 + HQC-256 prekey (replaces the old one when present).
     pub signed_prekey: Option<Vec<u8>>,
-    /// Signed ML-KEM-768 last-resort prekey (replaces the old one when present).
+    /// Signed ML-KEM-1024 last-resort prekey (replaces the old one when present).
     pub pq_prekey: Option<Vec<u8>>,
-    /// One-time X25519 prekeys, appended.
+    /// One-time P-384 prekeys, appended.
     pub one_time: Vec<Vec<u8>>,
-    /// One-time signed ML-KEM-768 prekeys, appended.
+    /// One-time signed ML-KEM-1024 prekeys, appended.
     pub pq_one_time: Vec<Vec<u8>>,
 }
 

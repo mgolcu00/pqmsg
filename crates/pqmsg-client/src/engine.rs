@@ -375,15 +375,18 @@ impl Engine {
                 let (hs, msg) =
                     ClientHandshake::start(frame, self.state.server_pin.as_deref()).map_err(|e| e.to_string())?;
                 self.fingerprint = Some(hs.server_fingerprint().to_owned());
-                self.last_received = "ServerHello: server X25519 + ML-KEM-768 keys";
-                self.out.push_back((msg, "ClientHello: ephemeral X25519 + ML-KEM-768, encapsulation to server"));
+                self.last_received = "ServerHello: server P-384, ML-KEM-1024 and HQC-256 keys";
+                self.out.push_back((
+                    msg,
+                    "ClientHello: ephemeral P-384 + ML-KEM-1024, ML-KEM and HQC encapsulations to the server",
+                ));
                 self.link = Link::AwaitReply(Box::new(hs));
                 Ok(())
             }
             Link::AwaitReply(hs) => {
                 let (msg, transport) = hs.finish(frame, &self.state.identity).map_err(|e| e.to_string())?;
-                self.last_received = "ServerReply: ephemeral X25519, ML-KEM ciphertext, key confirmation";
-                self.out.push_back((msg, "ClientAuth: identity signed with Ed25519 + ML-DSA-65"));
+                self.last_received = "ServerReply: ephemeral P-384, ML-KEM ciphertext, key confirmation";
+                self.out.push_back((msg, "ClientAuth: identity signed with ECDSA P-384 + ML-DSA-87"));
                 self.link = Link::Ready { transport, welcomed: false };
                 Ok(())
             }
@@ -393,7 +396,9 @@ impl Engine {
                 let frame = ServerFrame::from_bytes(&pt?).map_err(|e| e.to_string())?;
                 self.last_received = match &frame {
                     ServerFrame::Welcome { .. } => "Welcome",
-                    ServerFrame::Deliver(d) if d.body.get(1) == Some(&1) => "Deliver: PQXDH init + ratchet message",
+                    ServerFrame::Deliver(d) if d.body.get(1) == Some(&1) => {
+                        "Deliver: PQXDH start (P-384, ML-KEM, HQC) + ratchet message"
+                    }
                     ServerFrame::Deliver(_) => "Deliver: ratchet message",
                     ServerFrame::Response { result: Ok(Reply::Bundle(_)), .. } => "Response: signed prekey bundle",
                     ServerFrame::Response { result: Err(_), .. } => "Response: error",
@@ -734,10 +739,12 @@ impl Engine {
         if let Link::Ready { transport, .. } = &mut self.link {
             let label = match req {
                 Request::SetHandle { .. } => "SetHandle",
-                Request::PublishKeys(_) => "PublishKeys: signed X25519 + ML-KEM-768 prekeys",
+                Request::PublishKeys(_) => "PublishKeys: signed P-384, HQC-256 and ML-KEM-1024 prekeys",
                 Request::FetchBundle { .. } => "FetchBundle",
                 Request::Lookup { .. } => "Lookup",
-                Request::Send { body, .. } if body.get(1) == Some(&1) => "Send: PQXDH init + ratchet message",
+                Request::Send { body, .. } if body.get(1) == Some(&1) => {
+                    "Send: PQXDH start (P-384, ML-KEM, HQC) + ratchet message"
+                }
                 Request::Send { .. } => "Send: ratchet message",
                 Request::SendMany { .. } => "SendMany",
                 Request::Ack { .. } => "Ack",

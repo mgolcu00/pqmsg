@@ -6,10 +6,10 @@
 //! ```text
 //! u/<id>            user record: identity, handle, created_at
 //! h/<handle>        id
-//! k/<id>/s          signed X25519 prekey
-//! k/<id>/p          signed ML-KEM-768 last-resort prekey
-//! o/<id>/<n>        one-time X25519 prekeys
-//! q/<id>/<n>        one-time ML-KEM-768 prekeys
+//! k/<id>/s          signed P-384 + HQC-256 prekey
+//! k/<id>/p          signed ML-KEM-1024 last-resort prekey
+//! o/<id>/<n>        one-time P-384 prekeys
+//! q/<id>/<n>        one-time ML-KEM-1024 prekeys
 //! c/<id>            counters: next prekey number, next message sequence
 //! m/<id>/<seq>      queued end-to-end ciphertext for <id>
 //! ```

@@ -58,7 +58,15 @@ impl Profile {
             return Err(format!("{} is not a pqmsg profile", path.display()));
         }
         let server = r.str_max(1024).map_err(bad)?.to_owned();
-        let state = ClientState::from_bytes(r.bytes().map_err(bad)?).map_err(bad)?;
+        let state = r.bytes().map_err(bad)?;
+        if state.first() == Some(&1) {
+            return Err(format!(
+                "{} was made by pqmsg 0.1, whose keys 0.2 no longer uses.\n\
+                 Move it aside and make a new profile: pqmsg --profile {name} init {server} <handle>",
+                path.display()
+            ));
+        }
+        let state = ClientState::from_bytes(state).map_err(bad)?;
         Ok(Self { name: name.into(), server, state })
     }
 

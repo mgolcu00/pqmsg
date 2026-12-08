@@ -7,7 +7,9 @@ use pqmsg_crypto::keys::{Identity, PrekeySecrets, PublicIdentity};
 use pqmsg_crypto::session::Session;
 use pqmsg_proto::{Decode, DecodeError, Encode, Reader, UserId, Writer, codec};
 
-const STATE_VERSION: u8 = 1;
+/// Version 2 (pqmsg 0.2) changed every key type; a version 1 state cannot be
+/// carried over.
+const STATE_VERSION: u8 = 2;
 /// Sessions kept per peer (more than one only after simultaneous starts).
 pub const MAX_SESSIONS_PER_PEER: usize = 3;
 
@@ -97,8 +99,14 @@ impl Encode for ClientState {
 
 impl Decode for ClientState {
     fn decode(r: &mut Reader<'_>) -> codec::Result<Self> {
-        if r.u8()? != STATE_VERSION {
-            return Err(DecodeError::Invalid("client state version"));
+        match r.u8()? {
+            STATE_VERSION => {}
+            1 => {
+                return Err(DecodeError::Invalid(
+                    "state from pqmsg 0.1, whose keys 0.2 no longer uses; make a new one",
+                ));
+            }
+            _ => return Err(DecodeError::Invalid("client state version")),
         }
         const MAX: usize = 1_000_000;
         let identity = r.get()?;

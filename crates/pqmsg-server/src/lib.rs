@@ -20,7 +20,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use pqmsg_crypto::transport::ServerKeys;
+use pqmsg_crypto::transport::{ServerKeys, VERSION as PROTOCOL};
 use pqmsg_proto::{Decode, Encode, UserId};
 use pqmsg_store::{Options, Store, Sync};
 use tokio::net::{TcpListener, TcpStream};
@@ -99,6 +99,7 @@ impl Server {
     /// Opens the data directory, creating the server keys on first run.
     pub fn open(config: Config) -> io::Result<Arc<Self>> {
         std::fs::create_dir_all(&config.data_dir)?;
+        move_aside_v1_data(&config.data_dir)?;
         let keys = load_or_create_keys(&config.data_dir.join("server.key"))?;
         let store = Store::open(config.data_dir.join("pqmsg.db"), Options { sync: config.sync, ..Options::default() })?;
         Ok(Arc::new(Self {
@@ -118,12 +119,34 @@ impl Server {
     fn info_json(&self) -> String {
         format!(
             "{{\"name\":\"pqmsg\",\"version\":\"{VERSION}\",\"fingerprint\":\"{}\",\
-             \"transport\":\"X25519+ML-KEM-768, ChaCha20-Poly1305\",\
-             \"e2e\":\"PQXDH (X25519+ML-KEM-768), Double Ratchet with ML-KEM-768 steps\",\
-             \"signatures\":\"Ed25519+ML-DSA-65\"}}",
+             \"protocol\":{PROTOCOL},\
+             \"transport\":\"P-384+ML-KEM-1024+HQC-256, ChaCha20-Poly1305\",\
+             \"e2e\":\"PQXDH (P-384+ML-KEM-1024+HQC-256), Double Ratchet with P-384 and ML-KEM-1024 steps\",\
+             \"signatures\":\"ECDSA P-384+ML-DSA-87\"}}",
             self.fingerprint()
         )
     }
+}
+
+/// pqmsg 0.2 changed every key type, so the keys and accounts of a 0.1
+/// server cannot be used. Its files are moved into `pqmsg-0.1/` inside the
+/// data directory, untouched, and the server starts fresh.
+fn move_aside_v1_data(dir: &Path) -> io::Result<()> {
+    let key = dir.join("server.key");
+    let Ok(bytes) = std::fs::read(&key) else { return Ok(()) };
+    if bytes.first() != Some(&1) {
+        return Ok(());
+    }
+    let old = dir.join("pqmsg-0.1");
+    std::fs::create_dir_all(&old)?;
+    for name in ["server.key", "pqmsg.db"] {
+        let from = dir.join(name);
+        if from.exists() {
+            std::fs::rename(&from, old.join(name))?;
+        }
+    }
+    log!("moved the pqmsg 0.1 keys and database to {}: 0.2 uses new keys, so users sign up again", old.display());
+    Ok(())
 }
 
 fn load_or_create_keys(path: &Path) -> io::Result<ServerKeys> {
@@ -213,5 +236,36 @@ async fn handle(server: Arc<Server>, mut stream: TcpStream, peer: String) -> io:
                 None => http::respond(&mut stream, "404 Not Found", "text/plain", &[], b"not found\n").await,
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn data_from_pqmsg_0_1_is_moved_aside() {
+        let dir = std::env::temp_dir().join(format!("pqmsg-v1-move-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("server.key"), [1u8, 9, 9, 9]).unwrap();
+        std::fs::write(dir.join("pqmsg.db"), b"PQMSGDB1").unwrap();
+
+        let config = Config { listen: "127.0.0.1:0".into(), data_dir: dir.clone(), web_root: None, sync: Sync::Never };
+        let server = Server::open(config).unwrap();
+        assert_eq!(server.fingerprint().len(), 32);
+        assert_eq!(std::fs::read(dir.join("pqmsg-0.1/server.key")).unwrap(), [1u8, 9, 9, 9]);
+        assert_eq!(std::fs::read(dir.join("pqmsg-0.1/pqmsg.db")).unwrap(), b"PQMSGDB1");
+        assert_eq!(std::fs::read(dir.join("server.key")).unwrap()[0], pqmsg_crypto::transport::VERSION);
+        drop(server);
+
+        // A 0.2 key is left where it is.
+        let fp = {
+            let config = Config { listen: "x".into(), data_dir: dir.clone(), web_root: None, sync: Sync::Never };
+            Server::open(config).unwrap().fingerprint()
+        };
+        let config = Config { listen: "x".into(), data_dir: dir.clone(), web_root: None, sync: Sync::Never };
+        assert_eq!(Server::open(config).unwrap().fingerprint(), fp);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
