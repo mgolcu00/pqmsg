@@ -70,19 +70,23 @@ async fn two_users_talk() {
 async fn offline_delivery_and_state_restore() {
     let (url, _server) = start_server("offline").await;
     let (alice, _) = client(&url, "alice").await;
-    let (bob, bob_state) = client(&url, "bob").await;
+    let (mut bob, bob_state) = client(&url, "bob").await;
+
+    // A session exists on both sides before Bob goes away.
     alice.send_text("@bob", "first").await.unwrap();
+    assert_eq!(next_message(&mut bob).await.text, "first");
     drop(bob);
     tokio::time::sleep(Duration::from_millis(100)).await;
 
     // Bob is offline: messages wait on the server.
     alice.send_text("@bob", "while you were away").await.unwrap();
+    alice.send_text("@bob", "and one more").await.unwrap();
 
+    // Bob comes back from his saved state and picks up the same session.
     let state = ClientState::from_bytes(&bob_state.lock().unwrap()).unwrap();
     let mut bob = Client::connect(&url, state, |_| {}).await.unwrap();
-    let mut got = vec![next_message(&mut bob).await.text, next_message(&mut bob).await.text];
-    got.sort();
-    assert_eq!(got, ["first", "while you were away"]);
+    assert_eq!(next_message(&mut bob).await.text, "while you were away");
+    assert_eq!(next_message(&mut bob).await.text, "and one more");
 }
 
 #[tokio::test(flavor = "multi_thread")]
