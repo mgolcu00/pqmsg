@@ -18,9 +18,37 @@
   --wire-line: #2a3646;
   --wire-text: #a9bbff;
   --wire-dim: #7a879a;
+  --wire-frame: rgba(23, 32, 43, 0.92);
+  --wire-dot: #2a3a52;
+  --wire-pq: #3c56a8;
+  --bubble: #2b54d9;
+  --on-ink: #ffffff;
   --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
   --display: "Anybody", ui-sans-serif, system-ui, sans-serif;
   --text: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  color-scheme: light;
+}
+
+/* Dark: the same palette as the dark diagrams, on GitHub's dark background,
+   so the recorded demo sits flush in a dark README. */
+:root[data-theme="dark"] {
+  --paper: #0d1117;
+  --panel: #161d28;
+  --ink: #e7ecf3;
+  --muted: #8c97a8;
+  --line: #263042;
+  --lattice: #6f8cff;
+  --lattice-soft: #1e2a4d;
+  --wire: #090c12;
+  --wire-line: #222c3c;
+  --wire-text: #a9bbff;
+  --wire-dim: #6f7c90;
+  --wire-frame: rgba(18, 24, 33, 0.94);
+  --wire-dot: #1a2333;
+  --wire-pq: #3a4f9e;
+  --bubble: #3d5fe0;
+  --on-ink: #0d1117;
+  color-scheme: dark;
 }
 
 * { box-sizing: border-box; }
@@ -121,8 +149,8 @@ h2 {
 
 .thread li.mine {
   align-self: flex-end;
-  background: var(--lattice);
-  border-color: var(--lattice);
+  background: var(--bubble);
+  border-color: var(--bubble);
   color: #fff;
 }
 
@@ -158,7 +186,7 @@ h2 {
   border: 0;
   border-radius: 12px;
   background: var(--ink);
-  color: #fff;
+  color: var(--on-ink);
   cursor: pointer;
 }
 
@@ -181,9 +209,11 @@ h2 {
   background: var(--wire);
   color: #e7ecf3;
   /* A faint lattice: the structure ML-KEM's hardness rests on. */
-  background-image: radial-gradient(circle, #2a3a52 1px, transparent 1.4px);
+  background-image: radial-gradient(circle, var(--wire-dot) 1px, transparent 1.4px);
   background-size: 22px 22px;
 }
+
+:root[data-theme="dark"] .wire { border-inline: 1px solid var(--line); }
 
 .wire > header p { margin: 4px 0 0; color: var(--wire-dim); font-size: 13px; }
 
@@ -201,7 +231,7 @@ h2 {
   padding: 8px 12px;
   border: 1px solid var(--wire-line);
   border-radius: 10px;
-  background: rgba(23, 32, 43, 0.92);
+  background: var(--wire-frame);
   animation: arrive 220ms ease-out;
 }
 
@@ -218,16 +248,18 @@ h2 {
   overflow: hidden;
 }
 
-.frames li.pq { border-color: #3c56a8; }
+.frames li.pq { border-color: var(--wire-pq); }
 .frames li.minor { padding: 4px 12px; background: transparent; border-style: dashed; opacity: 0.6; }
 .frames li.minor .hex { display: none; }
 .frames li.minor .head { font-size: 12px; }
 .frames li.pq .label::after {
   content: attr(data-badge);
+  display: inline-block;
+  white-space: nowrap;
   margin-left: 8px;
   padding: 1px 6px;
   border-radius: 6px;
-  background: var(--lattice);
+  background: var(--bubble);
   color: #fff;
   font-size: 11px;
   font-weight: 600;
@@ -239,8 +271,8 @@ h2 {
   font-size: 12.5px;
   color: #c3ccd9;
 }
-.stack p { margin: 2px 0; }
-.stack b { display: inline-block; min-width: 92px; color: #fff; font-weight: 650; }
+.stack p { margin: 2px 0; display: grid; grid-template-columns: 92px 1fr; gap: 8px; }
+.stack b { color: #fff; font-weight: 650; }
 
 @keyframes arrive {
   from { opacity: 0; transform: translateY(6px); }

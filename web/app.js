@@ -4,7 +4,8 @@
 // with their own identity, connected to the same pqmsgd. The middle column
 // shows every frame as it crosses the network: only sizes and ciphertext.
 //
-// Add ?play to the URL to run a scripted conversation (used for the video).
+// Add ?play to the URL to run a scripted conversation (used for the video),
+// and ?theme=dark or ?theme=light to pick a theme.
 
 import { PqmsgClient, localStorageStore } from "./sdk/dist/index.js";
 
@@ -12,6 +13,10 @@ const params = new URLSearchParams(location.search);
 const wsUrl = params.get("server") ?? `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/`;
 const PLAY = params.has("play");
 const RESET = params.has("reset");
+
+// ?theme=dark or ?theme=light; otherwise follow the system.
+const THEME = params.get("theme") ?? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+document.documentElement.dataset.theme = THEME;
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
