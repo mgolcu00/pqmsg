@@ -1,7 +1,7 @@
 /**
  * pqmsg for the browser.
  *
- * The whole client (post-quantum handshake, PQXDH, the ML-KEM ratchet) is
+ * The whole client (the three-family handshake, PQXDH, the ratchet) is
  * the Rust engine compiled to WebAssembly. This file only adds what a
  * browser provides: a WebSocket, storage, promises and events.
  *

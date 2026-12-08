@@ -9,15 +9,16 @@
 ![C code: none](https://img.shields.io/badge/C%20code-none-3d5fe0)
 
 pqmsg is a messaging server and client SDKs, written entirely in Rust, that
-you host yourself. Messages are end-to-end encrypted, and every key exchange,
-between client and server as well as between the two people talking, combines
-X25519 with **ML-KEM-768**, the post-quantum standard (FIPS 203). Someone who
-records the traffic today and builds a quantum computer later still cannot
-read it.
+you host yourself. Messages are end-to-end encrypted, and every session,
+between client and server as well as between the two people talking, is
+built from three unrelated kinds of mathematics: elliptic curves (**P-384**),
+lattices (**ML-KEM-1024**) and error-correcting codes (**HQC-256**). Someone
+who records the traffic today has to break all three to read it, whether
+with a quantum computer or with a new idea.
 
 There is no third party in the loop. No push service, no hosted database, no
-phone numbers. The server is a single static binary of about 1 MB with its
-own storage engine. The Docker image, with the web demo inside, is 4.5 MB.
+phone numbers. The server is a single static binary of about 1.2 MB with its
+own storage engine. The Docker image, with the web demo inside, is 5 MB.
 
 <p align="center">
   <picture>
@@ -29,10 +30,25 @@ own storage engine. The Docker image, with the web demo inside, is 4.5 MB.
 
 ## Why
 
-**Harvest now, decrypt later.** Traffic recorded today can be stored until a
-quantum computer can break X25519 and RSA. Messages that must stay private
-for years need post-quantum key exchange now. pqmsg uses it everywhere, and
-always next to X25519, so it stays secure if either one holds.
+**Harvest now, decrypt later.** Traffic recorded today can be stored until
+someone can break the encryption: with a quantum computer, or with new
+mathematics. Messages that must stay private for years need post-quantum key
+exchange now.
+
+**Don't bet on one kind of math.** In late 2026 AI systems started finding
+new attacks. Anthropic published AI-found quantum algorithms for the lattice
+problems under ML-KEM and ML-DSA, too slow to matter at real key sizes, but
+enough to lower its long-term confidence in them. Anthropic and OpenAI
+reported weaknesses, still undisclosed, in some cryptography in use today.
+The NSA asked for an immediate move to post-quantum cryptography. No one can
+say which assumption falls next, so pqmsg derives every session from three
+that have nothing in common. Break one, or two, and the session stays
+sealed.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/families-dark.svg">
+  <img alt="Elliptic curves (P-384), lattices (ML-KEM-1024) and codes (HQC-256) each feed the session key; an attacker has to break all three." src="docs/media/families-light.svg" width="880">
+</picture>
 
 **Your server, your data.** Most chat backends you can embed (Sendbird,
 Stream, PubNub) run on someone else's servers. Open-source ones mostly need a
@@ -52,7 +68,8 @@ docker run -p 7400:7400 -v pqmsg-data:/data ghcr.io/mgolcu00/pqmsg
 ```
 
 Open <http://localhost:7400> to see Alice and Bob talk. To build the image
-yourself: `docker compose up -d`.
+yourself: `docker compose up -d`. Upgrading a 0.1 server? See
+[Upgrading from 0.1](#upgrading-from-01).
 
 **From source** (Rust 1.88 or newer, nothing else):
 
@@ -62,12 +79,12 @@ pqmsgd
 ```
 
 ```text
-  pqmsgd 0.1.0  post-quantum messaging server
+  pqmsgd 0.2.0  post-quantum messaging server
 
   listening     ws://0.0.0.0:7400
-  fingerprint   iz5ej idxmd agret 275tz ss4z2 ednal bo
+  fingerprint   bf42q jibq7 sehhw 5ecpk sne6e pimsg h5
   data          ./data
-  crypto        X25519+ML-KEM-768 transport, PQXDH + ML-KEM ratchet end to end
+  crypto        P-384 + ML-KEM-1024 + HQC-256 on every session, link and end to end
 ```
 
 **Talk from the terminal**, in two windows:
@@ -86,20 +103,20 @@ pqmsg --profile alice verify @bob    # 60-digit safety number to compare with Bo
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/architecture-dark.svg">
-  <img alt="Alice and Bob each hold a post-quantum link to pqmsgd; end-to-end encryption runs over both." src="docs/media/architecture-light.svg" width="880">
+  <img alt="Alice and Bob each hold a link to pqmsgd built from three kinds of math; end-to-end encryption runs over both." src="docs/media/architecture-light.svg" width="880">
 </picture>
 
 pqmsg encrypts twice.
 
 **The link.** Every connection starts with a four-message handshake in the
-style of Noise. It mixes two X25519 agreements and two ML-KEM-768
-encapsulations into the session keys: one pair with the server's long-term
-keys, which proves the server is the one you pinned, and one pair with
-throwaway keys for forward secrecy. The client proves who it is with an
-Ed25519 + ML-DSA-65 signature over the transcript, sent encrypted, so a
-watcher on the network does not even learn which user connected. No TLS
-certificates are needed; put a TLS proxy in front only if browsers load the
-page over HTTPS.
+style of Noise. It mixes two P-384 agreements, two ML-KEM-1024
+encapsulations and one HQC-256 encapsulation into the session keys: the ones
+with the server's long-term keys prove the server is the one you pinned, the
+ones with throwaway keys give forward secrecy. The client proves who it is
+with an ECDSA P-384 + ML-DSA-87 signature over the transcript, sent
+encrypted, so a watcher on the network does not even learn which user
+connected. No TLS certificates are needed; put a TLS proxy in front only if
+browsers load the page over HTTPS.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/transport-dark.svg">
@@ -107,23 +124,26 @@ page over HTTPS.
 </picture>
 
 **End to end.** To write to Bob for the first time, Alice fetches his
-signed prekeys and runs **PQXDH**: four X25519 agreements and one ML-KEM-768
-encapsulation feed a single session key.
+signed prekeys and runs **PQXDH**: four P-384 agreements, one ML-KEM-1024
+encapsulation and one HQC-256 encapsulation feed a single session key.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/pqxdh-dark.svg">
-  <img alt="PQXDH: DH1 to DH4 and an ML-KEM shared secret go through HKDF to make SK." src="docs/media/pqxdh-light.svg" width="880">
+  <img alt="PQXDH: DH1 to DH4, an ML-KEM-1024 secret and an HQC-256 secret go through HKDF to make SK." src="docs/media/pqxdh-light.svg" width="880">
 </picture>
 
 From there a **Double Ratchet** takes over, with one change: each time the
-conversation changes direction, the reply also carries a fresh ML-KEM-768
-encapsulation, mixed into the root key next to the new X25519 secret. Old
+conversation changes direction, the reply also carries a fresh ML-KEM-1024
+encapsulation, mixed into the root key next to the new P-384 secret. Old
 messages stay closed after their keys are deleted, and a stolen device state
 goes stale at the next reply, even for an attacker with a quantum computer.
+HQC runs once per session, at the start: its keys are 7 KB and its
+ciphertexts 14 KB, too heavy for every reply, and the whole chain of keys
+grows from that first secret anyway.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/ratchet-dark.svg">
-  <img alt="The ML-KEM ratchet: each reply mixes X25519 and ML-KEM into the root key." src="docs/media/ratchet-light.svg" width="880">
+  <img alt="The ratchet: the root key starts from PQXDH, and each reply mixes P-384 and ML-KEM into it." src="docs/media/ratchet-light.svg" width="880">
 </picture>
 
 The full specification, byte by byte, is in [docs/PROTOCOL.md](docs/PROTOCOL.md).
@@ -161,7 +181,7 @@ while let Some(event) = alice.next_event().await {
 }
 ```
 
-**Web / TypeScript** (`sdk/web`): the same engine as WebAssembly, about 200 KB gzipped.
+**Web / TypeScript** (`sdk/web`): the same engine as WebAssembly, about 210 KB gzipped.
 
 ```ts
 import { PqmsgClient } from "pqmsg";
@@ -185,42 +205,65 @@ Measured on a MacBook Pro with an Apple M5 Max (`pqmsg bench`, one core):
 
 | Operation | Time | Per second |
 |---|---|---|
-| ML-KEM-768 encapsulate | 26 µs | 38,000 |
-| ML-KEM-768 decapsulate | 32 µs | 31,000 |
-| Ed25519 + ML-DSA-65 sign | 105 µs | 9,500 |
-| Full link handshake, both ends | 718 µs | 1,390 |
-| PQXDH session start | 157 µs | 6,360 |
-| Ratchet message, encrypt + decrypt | 3.8 µs | 262,000 |
-| Ratchet turn with ML-KEM, both directions | 256 µs | 3,900 |
+| P-384 ECDH | 300 µs | 3,300 |
+| ML-KEM-1024 encapsulate | 37 µs | 27,000 |
+| ML-KEM-1024 decapsulate | 45 µs | 22,000 |
+| HQC-256 encapsulate | 1.2 ms | 810 |
+| HQC-256 decapsulate | 1.9 ms | 520 |
+| ECDSA P-384 + ML-DSA-87 sign | 0.4 to 0.6 ms | about 2,000 |
+| ECDSA P-384 + ML-DSA-87 verify | 450 µs | 2,200 |
+| Full link handshake, both ends | 5.7 ms | 175 |
+| PQXDH session start, both ends | 6 ms | 170 |
+| Ratchet message, encrypt + decrypt | 4.5 µs | 220,000 |
+| Ratchet turn with P-384 and ML-KEM, both directions | 1.6 ms | 600 |
+
+ML-DSA signing time varies because the algorithm retries until a candidate
+passes its checks.
 
 End to end through the server (`examples/load.rs`): 400 clients on the same
-machine, each message encrypted, written to disk, delivered, decrypted,
-answered with a receipt and acknowledged:
+machine, 60,000 messages, each one encrypted, written to disk with `fsync`,
+delivered, decrypted, answered with a receipt and acknowledged:
+**10,600 messages a second**, latency 21 ms at the median and 58 ms at p99.
+The clients are the limit here, not the server: with `--sync never` the
+throughput stays the same, because all 400 of them do their cryptography on
+the same machine.
 
-| Durability | Throughput | Latency p50 / p99 |
-|---|---|---|
-| `fsync` on every group commit (default) | 12,000 messages/s | 23 ms / 44 ms |
-| `--sync never` | 24,900 messages/s | 10 ms / 31 ms |
+The server idles at 3 MB of memory. Each user's keys take about 190 KB,
+almost all of it one-time ML-KEM-1024 prekeys and their ML-DSA-87
+signatures, and the whole dataset is kept in memory: 400 connected users
+used 210 MB.
 
-The server idles at 3 MB of memory. Each user costs about 125 KB, almost all of
-it ML-KEM prekeys and their ML-DSA signatures, and the whole dataset is kept in
-memory. The post-quantum keys have a price on the wire too: a 200-byte message
-is 2.5 KB, because every ratchet header carries an ML-KEM public key and
-ciphertext.
+Three kinds of math have a price. A 200-byte message is 3.4 KB on the wire,
+because every ratchet header carries an ML-KEM-1024 public key and
+ciphertext. The first message of a session is 20.6 KB, and a link handshake
+moves about 35 KB, mostly HQC. Version 0.1, with X25519 and ML-KEM-768 only,
+needed 2.5 KB per message and 0.7 ms per handshake.
 
 ## Security
 
-pqmsg 0.1 **has not been audited**. It is built from standard primitives and
-well-studied designs, but the way it combines them is new. Read
+pqmsg 0.2 **has not been audited**. It is built from standard primitives and
+well-studied designs, but the way it combines them is new, and two of its
+building blocks are young (`hqc-kem` is a release candidate, `ml-dsa` is at
+0.1). Three kinds of math protect against a breakthrough in one or two of
+them; they do nothing for bugs in pqmsg itself. Read
 [SECURITY.md](SECURITY.md) for the threat model: what is protected, what is
 not (metadata, first contact), and how to report a problem.
+
+## Upgrading from 0.1
+
+0.2 changes every key type, so nothing carries over. When `pqmsgd` 0.2 starts
+on a 0.1 data directory, it moves the old `server.key` and `pqmsg.db` into
+`pqmsg-0.1/`, untouched, and starts fresh with a new fingerprint. Users
+register again: `pqmsg --profile <name> init <server> <handle>` makes a new
+profile (the CLI says so when it finds a 0.1 one), and the web demo starts
+over by itself.
 
 ## Project layout
 
 ```text
 crates/
   pqmsg-proto    wire format: strict binary codec, frames, WebSocket codec   (no dependencies)
-  pqmsg-crypto   ML-KEM, ML-DSA, link handshake, PQXDH, ML-KEM Double Ratchet
+  pqmsg-crypto   P-384, ML-KEM, HQC, ML-DSA; link handshake, PQXDH, the ratchet
   pqmsg-store    storage engine: checksummed log, group commit, compaction   (no dependencies)
   pqmsg-server   pqmsgd
   pqmsg-client   the sans-I/O engine and the tokio client
@@ -239,8 +282,9 @@ no libsodium, no `cc`. The two foundation crates have no dependencies at all.
 - Swift and Kotlin bindings over the same engine
 - Several devices per user
 - Attachments
-- Smaller post-quantum overhead: a sparser ML-KEM schedule in the ratchet, and
-  one signature per batch of PQ prekeys
+- Smaller post-quantum overhead: a sparser ML-KEM schedule in the ratchet, one
+  signature per batch of PQ prekeys, and a shorter handshake for clients that
+  already pinned the server's keys
 - Encrypted client state at rest
 - An external audit
 

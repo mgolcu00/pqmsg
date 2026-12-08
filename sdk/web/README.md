@@ -2,8 +2,8 @@
 
 The pqmsg client, compiled from Rust to WebAssembly, with a small TypeScript
 layer for the WebSocket, storage, promises and events. The post-quantum
-handshake, PQXDH and the ML-KEM ratchet all run inside the wasm module
-(about 200 KB gzipped).
+handshake, PQXDH and the ratchet all run inside the wasm module
+(about 210 KB gzipped).
 
 ## Build
 

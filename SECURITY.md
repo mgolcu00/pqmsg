@@ -2,13 +2,21 @@
 
 ## Status
 
-pqmsg 0.1 is new and **has not been audited**. It builds on standard,
-reviewed primitives (ML-KEM-768, ML-DSA-65, X25519, Ed25519,
-ChaCha20-Poly1305, HKDF) from the RustCrypto and dalek projects, and on
-well-studied designs (Noise-style handshakes, PQXDH, the Double Ratchet).
-But how pqmsg puts them together is its own, and it has not had outside
-review yet. Use it to learn, to experiment and to build on. Do not stake
-lives on it yet.
+pqmsg 0.2 is new and **has not been audited**. It builds on standard
+primitives (P-384, ML-KEM-1024, HQC-256, ML-DSA-87, ChaCha20-Poly1305, HKDF)
+from the RustCrypto project, and on well-studied designs (Noise-style
+handshakes, PQXDH, the Double Ratchet). But how pqmsg puts them together is
+its own, and it has not had outside review yet. Use it to learn, to
+experiment and to build on. Do not stake lives on it yet.
+
+Two of the building blocks are young: the `hqc-kem` crate is a release
+candidate (0.1.0-rc.0) of a standard that is itself still a draft (FIPS 207),
+and `ml-dsa` is at 0.1. Both pass their official test vectors.
+
+No one can promise that a scheme will never be broken, by people or by
+machines. pqmsg does not try to. It combines three unrelated hard problems
+so that a session survives the break of any two of them. That is a bet on
+diversity, not a guarantee, and it does nothing for bugs in pqmsg's own code.
 
 ## Reporting a problem
 
@@ -19,18 +27,22 @@ week. Please do not open a public issue for a security problem.
 ## What pqmsg protects
 
 **Message content**, from the network, from the server, and from anyone who
-records traffic today and gets a quantum computer later:
+records traffic today and later gets a quantum computer or a mathematical
+breakthrough:
 
-* Every key agreement, on the link and end to end, combines X25519 with
-  ML-KEM-768. An attacker has to break both.
+* Every session, on the link and end to end, derives its keys from three
+  kinds of mathematics: P-384 (elliptic curves), ML-KEM-1024 (structured
+  lattices) and HQC-256 (error-correcting codes). An attacker who only
+  records traffic has to break all three, or two of them and steal a
+  long-term key.
 * The server stores and forwards ciphertext. It never holds a key that opens
   a message.
 * Message keys are deleted after use (forward secrecy), and every turn of the
-  conversation mixes in fresh X25519 and ML-KEM secrets, so a stolen device
+  conversation mixes in fresh P-384 and ML-KEM secrets, so a stolen device
   state stops working at the next turn (post-compromise security).
 
 **Identities.** User ids are hashes of public keys. Prekeys and the link
-handshake are signed with Ed25519 and ML-DSA-65 together. Two users can
+handshake are signed with ECDSA P-384 and ML-DSA-87 together. Two users can
 compare safety numbers to rule out a man in the middle.
 
 **Who is connecting**, from a passive network observer: the client's identity
@@ -61,8 +73,17 @@ travels inside the encrypted handshake.
   out of one-time prekeys, a recorded first message could be replayed to make
   them set up the same session again. Clients recognise a repeat of a
   session they still hold; they keep the three most recent sessions per peer.
+* **Healing with HQC.** HQC is mixed in where a session starts, not on
+  every turn (its keys and ciphertexts are 7 and 14 KB). Every later key
+  depends on it, so a passive recording stays sealed; but healing after a
+  device compromise relies on the per-turn P-384 and ML-KEM steps alone.
+* **Signatures use two families, not three.** There is no code-based
+  signature in the standards yet. Forging one needs ECDSA P-384 and
+  ML-DSA-87 broken together, and a forgery only matters while it is used;
+  it cannot unlock recorded traffic.
 * **Side channels.** pqmsg relies on the constant-time implementations in
-  the underlying crates. Of those, `ml-dsa` (0.1) is the youngest.
+  the underlying crates. Of those, `hqc-kem` (a release candidate) and
+  `ml-dsa` (0.1) are the youngest.
 
 ## Hardening already in place
 
@@ -70,9 +91,10 @@ travels inside the encrypted handshake.
 * No C code in the build: no OpenSSL, no libsodium, no `cc`.
 * A strict decoder: lengths are checked before allocation, non-minimal
   varints and trailing bytes are rejected, and tests throw random input at it.
-* Low-order X25519 points are rejected. ML-KEM ciphertexts and keys are
-  length-checked; ML-KEM's implicit rejection turns a tampered ciphertext
-  into an authentication failure.
+* P-384 points are accepted only in compressed form, on the curve and not
+  the identity. ML-KEM and HQC ciphertexts and keys are length-checked; both
+  reject implicitly, so a tampered ciphertext becomes an authentication
+  failure.
 * Decryption never changes ratchet state unless the message authenticates.
 * Server limits: 1 MiB frames, 256 KiB messages, 10,000 queued messages per
   user, 100 requests per second per connection, handshake timeout 10 s.

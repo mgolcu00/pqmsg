@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.2.0
+
+Every session now rests on three unrelated kinds of mathematics, so that one
+breakthrough, or two, does not open it.
+
+- Key agreement mixes P-384 (elliptic curves), ML-KEM-1024 (structured
+  lattices) and HQC-256 (error-correcting codes, FIPS 207) on the link and
+  in PQXDH. The ratchet steps P-384 and ML-KEM-1024 on every reply.
+- Signatures are ECDSA P-384 + ML-DSA-87.
+- Everything moves to the highest standard security level, as in the NSA's
+  CNSA 2.0 suite.
+- Peers' P-384 points must be compressed, so every key has one encoding.
+- Protocol version 2. It does not interoperate with 0.1: `pqmsgd` moves a 0.1
+  data directory's keys and database into `pqmsg-0.1/` and starts fresh, and
+  clients say so when they find a 0.1 state.
+- Costs, measured: a 200-byte message is 3.4 KB on the wire (was 2.5 KB), the
+  first message of a session 20.6 KB, a link handshake 5.7 ms of CPU for
+  both ends together (was 0.7 ms).
+- The web demo has a dark theme, and the README follows GitHub's theme.
+- Fixed a race in the offline delivery test.
+
 ## 0.1.0
 
 First release.
