@@ -4,9 +4,9 @@
 </picture>
 
 [![CI](https://github.com/mgolcu00/pqmsg/actions/workflows/ci.yml/badge.svg)](https://github.com/mgolcu00/pqmsg/actions/workflows/ci.yml)
-[![License: MIT or Apache-2.0](https://img.shields.io/badge/license-MIT%20%2F%20Apache--2.0-2b54d9)](#license)
-![unsafe: forbidden](https://img.shields.io/badge/unsafe-forbidden-17202b)
-![C code: none](https://img.shields.io/badge/C%20code-none-17202b)
+[![License: MIT or Apache-2.0](https://img.shields.io/badge/license-MIT%20%2F%20Apache--2.0-3d5fe0)](#license)
+![unsafe: forbidden](https://img.shields.io/badge/unsafe-forbidden-3d5fe0)
+![C code: none](https://img.shields.io/badge/C%20code-none-3d5fe0)
 
 pqmsg is a messaging server and client SDKs, written entirely in Rust, that
 you host yourself. Messages are end-to-end encrypted, and every key exchange,
@@ -20,8 +20,11 @@ phone numbers. The server is a single static binary of about 1 MB with its
 own storage engine. The Docker image, with the web demo inside, is 4.5 MB.
 
 <p align="center">
-  <img src="docs/media/demo.gif" alt="Alice and Bob chat in the browser while the middle column shows every encrypted frame crossing the wire, labelled ML-KEM and ML-DSA" width="900">
-  <br><sub>The live demo: two browsers, one server, and what the wire carries. <a href="docs/media/demo.mp4">Full-quality video</a>.</sub>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/media/demo-dark.gif">
+    <img src="docs/media/demo-light.gif" alt="Alice and Bob chat in the browser while the middle column shows every encrypted frame crossing the wire, labelled ML-KEM and ML-DSA" width="900">
+  </picture>
+  <br><sub>The live demo: two browsers, one server, and what the wire carries. Full-quality video: <a href="docs/media/demo-dark.mp4">dark</a>, <a href="docs/media/demo-light.mp4">light</a>.</sub>
 </p>
 
 ## Why

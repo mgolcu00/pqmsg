@@ -134,11 +134,53 @@ def icon(x, y, size, c):
 # ---------------------------------------------------------------- hero
 
 def hero(c):
-    out = [icon(0, 6, 92, c)]
+    out = [lattice(c)]
+    out.append(icon(0, 6, 92, c))
     out.append(t("pqmsg", 112, 80, 84, c["ink"], wght=820, wdth=140, track=-1))
     out.append(t("Post-quantum messaging you run yourself.", 4, 150, 27, c["ink"], wght=430, wdth=98))
     out.append(t("Pure Rust, one small binary, its own database. ML-KEM-768 in every key exchange.", 4, 184, 17,
                  c["muted"], wght=420, wdth=100))
+    # Four measured facts, the same numbers as in the README.
+    facts = [("1.1 MB", "server, one static binary"),
+             ("4.5 MB", "Docker image, demo included"),
+             ("12,000/s", "messages end to end, fsync on"),
+             ("0", "C dependencies: no OpenSSL")]
+    y = 214
+    out.append(line(4, y, W, y, c["rule"], sw=1))
+    col = (W - 4) / 4
+    for i, (big, small) in enumerate(facts):
+        x = 4 + i * col + (0 if i == 0 else 18)
+        if i:
+            out.append(line(4 + i * col, y + 14, 4 + i * col, y + 70, c["rule"], sw=1))
+        out.append(t(big, x, y + 44, 28, c["ink"], wght=740, wdth=118))
+        out.append(t(small, x, y + 66, 13, c["muted"], wght=430, wdth=96))
+    return "".join(out)
+
+
+def lattice(c):
+    """A skewed lattice at the top right of the hero, with one short basis:
+    the problem ML-KEM's security rests on, as in the icon."""
+    out = []
+    b1, b2 = (30, 5), (9, 20)
+    ox, oy = 736, 46
+    x0, x1, y1 = 640, W - 6, 164
+    for i in range(-12, 12):
+        for j in range(-8, 8):
+            x = ox + i * b1[0] + j * b2[0]
+            y = oy + i * b1[1] + j * b2[1]
+            if x0 <= x <= x1 and 6 <= y <= y1:
+                fade = min(1, (x - x0) / 90) * min(1, (y1 - y) / 50 + 0.2)
+                out.append(f'<circle cx="{num(x)}" cy="{num(y)}" r="2.1" fill="{c["line"]}" fill-opacity="{num(0.6 * fade)}"/>')
+    # A long, nearly parallel basis of the same lattice (2*2 - 1*3 = 1): what an attacker is given.
+    for a, b in ((2, 1), (3, 2)):
+        x, y = ox + a * b1[0] + b * b2[0], oy + a * b1[1] + b * b2[1]
+        out.append(line(ox, oy, x, y, c["line"], sw=1.4))
+        out.append(f'<circle cx="{num(x)}" cy="{num(y)}" r="3.2" fill="{c["line"]}"/>')
+    # The short basis: the secret.
+    for x, y in ((ox + b1[0], oy + b1[1]), (ox + b2[0], oy + b2[1])):
+        out.append(line(ox, oy, x, y, c["pq"], sw=3.2))
+        out.append(f'<circle cx="{num(x)}" cy="{num(y)}" r="4.2" fill="{c["pq"]}"/>')
+    out.append(f'<circle cx="{ox}" cy="{oy}" r="4.8" fill="{c["ink"]}"/>')
     return "".join(out)
 
 
@@ -296,7 +338,7 @@ def ratchet(c):
 
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
-    write("hero", 200, hero, "pqmsg: post-quantum messaging you run yourself")
+    write("hero", 290, hero, "pqmsg: post-quantum messaging you run yourself")
     write("architecture", 330, architecture, "pqmsg architecture")
     write("transport", 412, transport, "The pqmsg transport handshake")
     write("pqxdh", 340, pqxdh, "PQXDH key agreement")
