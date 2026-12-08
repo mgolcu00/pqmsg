@@ -1,6 +1,6 @@
 {
   "name": "pqmsg",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Post-quantum end-to-end encrypted messaging for the browser: the pqmsg Rust client compiled to WebAssembly",
   "type": "module",
   "main": "./dist/index.js",
