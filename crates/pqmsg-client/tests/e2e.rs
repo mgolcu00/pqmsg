@@ -178,10 +178,14 @@ async fn a_message_the_app_read_does_not_come_back() {
 
     alice.send_text("@bob", "read me once").await.unwrap();
     assert_eq!(next_message(&mut bob).await.text, "read me once");
-    let state = saved_unconfirmed(&bob_state, 0).await;
+    saved_unconfirmed(&bob_state, 0).await;
     drop(bob);
+    // Let the old connection close, then start from the latest saved state,
+    // as a restarted program would.
+    tokio::time::sleep(Duration::from_millis(300)).await;
 
     alice.send_text("@bob", "and then this").await.unwrap();
+    let state = ClientState::from_bytes(&bob_state.lock().unwrap()).unwrap();
     let mut bob = Client::connect(&url, state, |_| {}).await.unwrap();
     assert_eq!(next_message(&mut bob).await.text, "and then this");
 }
