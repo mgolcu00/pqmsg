@@ -138,13 +138,13 @@ def hero(c):
     out.append(icon(0, 6, 92, c))
     out.append(t("pqmsg", 112, 80, 84, c["ink"], wght=820, wdth=140, track=-1))
     out.append(t("Post-quantum messaging you run yourself.", 4, 150, 27, c["ink"], wght=430, wdth=98))
-    out.append(t("Pure Rust, one small binary, its own database. ML-KEM-768 in every key exchange.", 4, 184, 17,
-                 c["muted"], wght=420, wdth=100))
-    # Four measured facts, the same numbers as in the README.
-    facts = [("1.1 MB", "server, one static binary"),
-             ("4.5 MB", "Docker image, demo included"),
-             ("12,000/s", "messages end to end, fsync on"),
-             ("0", "C dependencies: no OpenSSL")]
+    out.append(t("Pure Rust, one small binary, its own database. Three kinds of math in every session.", 4, 184,
+                 17, c["muted"], wght=420, wdth=100))
+    # Four facts, the same numbers as in the README.
+    facts = [("3", "kinds of math in every session"),
+             ("1.2 MB", "server, one static binary"),
+             ("5 MB", "Docker image, demo included"),
+             ("10,000/s", "messages end to end, fsync on")]
     y = 214
     out.append(line(4, y, W, y, c["rule"], sw=1))
     col = (W - 4) / 4
@@ -184,6 +184,105 @@ def lattice(c):
     return "".join(out)
 
 
+# ---------------------------------------------------------------- the three families
+
+# One look per family, the same in every diagram: elliptic curves are plain,
+# lattices solid, codes tinted.
+def fam(c, kind):
+    """(fill, stroke, ink, muted) for a box of one family."""
+    if kind == "lattice":
+        return c["pq"], "none", c["pq_ink"], c["pq_ink"]
+    if kind == "code":
+        return c["pq_soft"], c["pq"], c["ink"], c["muted"]
+    return c["box"], c["rule"], c["ink"], c["muted"]
+
+
+def curve_motif(c, x0, y0, w, h):
+    """y^2 = x^3 - x + 1, with a chord through two points: elliptic curve addition."""
+    import math
+    xr = -1.3247  # the real root of x^3 - x + 1
+    pts = []
+    n = 60
+    for i in range(n + 1):
+        x = xr + (1.9 - xr) * (i / n) ** 1.6
+        y = math.sqrt(max(0.0, x ** 3 - x + 1))
+        pts.append((x, y))
+    sx, sy = w / (1.9 - xr), h / 2 / 2.6
+    def P(x, y):
+        return (x0 + (x - xr) * sx, y0 + h / 2 - y * sy)
+    up = [P(x, y) for x, y in pts]
+    down = [P(x, -y) for x, y in reversed(pts)]
+    d = "M" + " L".join(f"{num(a)} {num(b)}" for a, b in down + up)
+    out = [f'<path d="{d}" fill="none" stroke="{c["ink"]}" stroke-width="2"/>']
+    p1, p2 = P(-1.0, 1.0), P(0.0, 1.0)
+    p3 = P(1.0, 1.0)
+    out.append(line(p1[0] - 14, p1[1], p3[0] + 14, p3[1], c["line"], sw=1.3))
+    for q in (p1, p2, p3):
+        out.append(f'<circle cx="{num(q[0])}" cy="{num(q[1])}" r="3.6" fill="{c["pq"]}"/>')
+    return "".join(out)
+
+
+def lattice_motif(c, x0, y0, w, h):
+    out = []
+    b1, b2 = (26, 4), (8, 17)
+    ox, oy = x0 + w / 2 - 10, y0 + h / 2
+    for i in range(-8, 9):
+        for j in range(-6, 7):
+            x, y = ox + i * b1[0] + j * b2[0], oy + i * b1[1] + j * b2[1]
+            if x0 <= x <= x0 + w and y0 <= y <= y0 + h:
+                out.append(f'<circle cx="{num(x)}" cy="{num(y)}" r="2.1" fill="{c["line"]}"/>')
+    for x, y in ((ox + b1[0], oy + b1[1]), (ox + b2[0], oy + b2[1])):
+        out.append(line(ox, oy, x, y, c["pq"], sw=3))
+        out.append(f'<circle cx="{num(x)}" cy="{num(y)}" r="3.6" fill="{c["pq"]}"/>')
+    out.append(f'<circle cx="{num(ox)}" cy="{num(oy)}" r="4" fill="{c["ink"]}"/>')
+    return "".join(out)
+
+
+def code_motif(c, x0, y0, w, h):
+    """A codeword as a row of bits, with a few flipped: the errors one must find to decode."""
+    out = []
+    cols, rows, s, g = 12, 4, 13, 5
+    gw = cols * s + (cols - 1) * g
+    ox = x0 + (w - gw) / 2
+    oy = y0 + (h - (rows * s + (rows - 1) * g)) / 2
+    bits = [0b101101001011, 0b011010110100, 0b110001011101, 0b001110100110]
+    errors = {(0, 4), (2, 9), (3, 1)}
+    for r in range(rows):
+        for k in range(cols):
+            x, y = ox + k * (s + g), oy + r * (s + g)
+            if (r, k) in errors:
+                out.append(rect(x, y, s, s, c["pq"], "none", r=2))
+            elif bits[r] >> (cols - 1 - k) & 1:
+                out.append(rect(x, y, s, s, c["ink"], "none", r=2))
+            else:
+                out.append(rect(x + .75, y + .75, s - 1.5, s - 1.5, "none", c["line"], r=2, sw=1.2))
+    return "".join(out)
+
+
+def families(c):
+    out = []
+    cards = [
+        ("curve", "Elliptic curves", "P-384", "discrete logarithms", curve_motif),
+        ("lattice", "Lattices", "ML-KEM-1024", "Module-LWE", lattice_motif),
+        ("code", "Codes", "HQC-256", "decoding random codes", code_motif),
+    ]
+    cw, gap, ch = 280, 20, 182
+    for i, (kind, name, algo, problem, motif) in enumerate(cards):
+        x = i * (cw + gap)
+        out.append(rect(x, 0, cw, ch, c["box"], c["rule"], r=14))
+        out.append(motif(c, x + 24, 16, cw - 48, 70))
+        out.append(t(name, x + 20, 118, 20, c["ink"], wght=740, wdth=116))
+        out.append(t(algo, x + 20, 143, 15.5, c["ink"], wght=560))
+        out.append(t(problem, x + 20, 164, 13, c["muted"], wght=430))
+        out.append(line(x + cw / 2, ch + 2, 440, 236, c["pq"] if kind != "curve" else c["line"], sw=1.8))
+    out.append(rect(330, 228, 220, 56, c["pq_soft"], c["pq"], r=12, sw=1.8))
+    out.append(t("session key", 440, 254, 18, c["ink"], wght=760, wdth=114, anchor="middle"))
+    out.append(t("HKDF over all three", 440, 273, 12.5, c["muted"], wght=450, anchor="middle"))
+    out.append(t("Break one, or two, and the session stays sealed. An attacker has to break all three.", 440, 316,
+                 15, c["ink"], wght=520, anchor="middle"))
+    return "".join(out)
+
+
 # ---------------------------------------------------------------- architecture
 
 def architecture(c):
@@ -200,8 +299,8 @@ def architecture(c):
     for x in (113, 767):
         out.append(f'<circle cx="{x}" cy="{y0 - 6}" r="4.5" fill="{c["pq"]}"/>')
     out.append(rect(232, 28, 416, 52, c["box"], c["pq"], r=10, sw=1.6))
-    out.append(t("End to end: PQXDH, then a Double Ratchet", 440, 50, 15.5, c["ink"], wght=620, anchor="middle"))
-    out.append(t("with an ML-KEM-768 step every turn", 440, 70, 15.5, c["ink"], wght=620, anchor="middle"))
+    out.append(t("End to end: PQXDH with all three kinds of math,", 440, 50, 15.5, c["ink"], wght=620, anchor="middle"))
+    out.append(t("then a ratchet with P-384 + ML-KEM every turn", 440, 70, 15.5, c["ink"], wght=620, anchor="middle"))
 
     for i, (x, (name, role, note)) in enumerate(zip(xs, names)):
         server = i == 1
@@ -219,7 +318,8 @@ def architecture(c):
         out.append(t("WebSocket", mid, y0 + 46, 11.5, c["ink"], wght=560, wdth=92, anchor="middle"))
 
     yb = y0 + bh + 34
-    out.append(t("Link: X25519 + ML-KEM-768 handshake, ChaCha20-Poly1305 frames.", 0, yb, 14.5, c["muted"], wght=430))
+    out.append(t("Link: P-384 + ML-KEM-1024 + HQC-256 handshake, ChaCha20-Poly1305 frames.", 0, yb, 14.5, c["muted"],
+                 wght=430))
     out.append(t("The server learns who talks to whom and when, never what they say.", 0, yb + 24, 14.5,
                  c["muted"], wght=430))
     return "".join(out)
@@ -231,16 +331,16 @@ def transport(c):
     out = []
     xc, xs = 120, 560
     top, step = 66, 70
-    for x, name, sub in ((xc, "client", "ephemeral e, e_kem"), (xs, "server", "static S, S_kem")):
+    for x, name, sub in ((xc, "client", "ephemeral e, e_kem"), (xs, "server", "static S, S_kem, S_hqc")):
         out.append(t(name, x, 26, 21, c["ink"], wght=760, wdth=118, anchor="middle"))
         out.append(t(sub, x, 46, 13, c["muted"], wght=430, anchor="middle"))
         out.append(line(x, 58, x, top + step * 4 - 18, c["rule"], sw=1.4))
 
     msgs = [
-        (False, "ServerHello", "S, S_kem", "client checks the pinned fingerprint", None),
-        (True, "ClientHello", "e, e_kem, Encaps(S_kem)", "mix DH(e, S) and ML-KEM secret #1", "pq"),
-        (False, "ServerReply", "e', Encaps(e_kem), confirm tag", "mix DH(e', e) and ML-KEM secret #2", "pq"),
-        (True, "ClientAuth", "Enc(identity, Ed25519+ML-DSA-65 signature)", "server checks the signature", "sig"),
+        (False, "ServerHello", "S, S_kem, S_hqc", "client checks the pinned fingerprint", None),
+        (True, "ClientHello", "e, e_kem, Encaps(S_kem), Encaps(S_hqc)", "mix DH(e, S), ML-KEM #1, HQC", "pq"),
+        (False, "ServerReply", "e', Encaps(e_kem), confirm tag", "mix DH(e', e) and ML-KEM #2", "pq"),
+        (True, "ClientAuth", "Enc(identity, ECDSA P-384 + ML-DSA-87 signature)", "server checks the signature", "sig"),
     ]
     for i, (to_server, name, carries, effect, kind) in enumerate(msgs):
         y = top + step * i + 12
@@ -257,10 +357,10 @@ def transport(c):
 
     yb = top + step * 4 + 14
     out.append(rect(0, yb, W, 50, c["faint"], c["rule"], r=10))
-    out.append(t("Session keys come from HKDF over the chaining key, so they depend on two X25519 and two ML-KEM-768",
+    out.append(t("Session keys come from HKDF over the chaining key: two P-384, two ML-KEM-1024 and one HQC-256",
                  18, yb + 22, 14, c["ink"], wght=520))
-    out.append(t("secrets: a recording of the handshake stays sealed even if X25519 is broken later.", 18, yb + 40, 14,
-                 c["ink"], wght=520))
+    out.append(t("secret. A recording of the handshake stays sealed unless all three kinds of math are broken.", 18,
+                 yb + 40, 14, c["ink"], wght=520))
     return "".join(out)
 
 
@@ -269,34 +369,37 @@ def transport(c):
 def pqxdh(c):
     out = []
     rows = [
-        ("DH1", "X25519( IK_A , SPK_B )", "identity x signed prekey", False),
-        ("DH2", "X25519( EK_A , IK_B )", "ephemeral x identity", False),
-        ("DH3", "X25519( EK_A , SPK_B )", "ephemeral x signed prekey", False),
-        ("DH4", "X25519( EK_A , OPK_B )", "ephemeral x one-time prekey", False),
-        ("SS", "ML-KEM-768.Encaps( PQPK_B )", "signed, one-time", True),
+        ("DH1", "P-384( IK_A , SPK_B )", "identity x signed prekey", "curve"),
+        ("DH2", "P-384( EK_A , IK_B )", "ephemeral x identity", "curve"),
+        ("DH3", "P-384( EK_A , SPK_B )", "ephemeral x signed prekey", "curve"),
+        ("DH4", "P-384( EK_A , OPK_B )", "ephemeral x one-time prekey", "curve"),
+        ("SS1", "ML-KEM-1024.Encaps( PQPK_B )", "lattice, one-time", "lattice"),
+        ("SS2", "HQC-256.Encaps( HQCPK_B )", "codes, signed", "code"),
     ]
     y = 8
-    for name, op, why, pq in rows:
-        out.append(rect(0, y, 520, 40, c["pq"] if pq else c["box"], "none" if pq else c["rule"], r=9))
-        ink = c["pq_ink"] if pq else c["ink"]
-        sub = c["pq_ink"] if pq else c["muted"]
+    mid = 8 + len(rows) * 50 / 2 - 5
+    for name, op, why, kind in rows:
+        fill, stroke, ink, sub = fam(c, kind)
+        out.append(rect(0, y, 520, 40, fill, stroke, r=9, sw=1.4 if kind == "code" else 1.2))
         out.append(t(name, 16, y + 26, 16, ink, wght=760, wdth=112))
         out.append(t(op, 74, y + 26, 15, ink, wght=560))
         out.append(t(why, 506, y + 26, 12.5, sub, wght=440, anchor="end"))
-        out.append(arrow(526, y + 20, 592, 140, c["pq"] if pq else c["line"], sw=1.6, head=7))
+        out.append(arrow(526, y + 20, 592, mid, c["line"] if kind == "curve" else c["pq"], sw=1.6, head=7))
         y += 50
-    out.append(rect(598, 108, 120, 64, c["box"], c["ink"], r=12, sw=1.6))
-    out.append(t("HKDF", 658, 138, 19, c["ink"], wght=760, wdth=118, anchor="middle"))
-    out.append(t("SHA-256", 658, 159, 12.5, c["muted"], wght=470, anchor="middle"))
-    out.append(arrow(722, 140, 780, 140, c["ink"], sw=2))
-    out.append(rect(786, 116, 94, 48, c["pq_soft"], c["pq"], r=12, sw=1.6))
-    out.append(t("SK", 833, 147, 22, c["ink"], wght=800, wdth=120, anchor="middle"))
+    out.append(rect(598, mid - 32, 120, 64, c["box"], c["ink"], r=12, sw=1.6))
+    out.append(t("HKDF", 658, mid - 2, 19, c["ink"], wght=760, wdth=118, anchor="middle"))
+    out.append(t("SHA-256", 658, mid + 19, 12.5, c["muted"], wght=470, anchor="middle"))
+    out.append(arrow(722, mid, 780, mid, c["ink"], sw=2))
+    out.append(rect(786, mid - 24, 94, 48, c["pq_soft"], c["pq"], r=12, sw=1.6))
+    out.append(t("SK", 833, mid + 7, 22, c["ink"], wght=800, wdth=120, anchor="middle"))
 
-    out.append(t("Alice fetches Bob's bundle, verifies every signature (Ed25519 + ML-DSA-65), and derives SK", 0, 290,
+    yt = y + 34
+    out.append(t("Alice fetches Bob's bundle, verifies every signature (ECDSA P-384 + ML-DSA-87) and derives SK", 0, yt,
                  14.5, c["muted"], wght=430))
-    out.append(t("alone; Bob derives the same SK from her first message. Breaking X25519 later reveals", 0, 312,
-                 14.5, c["muted"], wght=430))
-    out.append(t("DH1 to DH4, but not SS.", 0, 334, 14.5, c["muted"], wght=430))
+    out.append(t("alone; Bob derives the same SK from her first message. SK stays secret while any one of the", 0,
+                 yt + 22, 14.5, c["muted"], wght=430))
+    out.append(t("three holds: curves (DH1 to DH4), lattices (SS1) or codes (SS2).", 0, yt + 44, 14.5, c["muted"],
+                 wght=430))
     return "".join(out)
 
 
@@ -306,13 +409,13 @@ def ratchet(c):
     out = []
     ys = 54  # root chain line
     xs = [40, 250, 460, 670]
-    out.append(t("root key", 0, 22, 13, c["muted"], wght=520))
+    out.append(t("root key, seeded by PQXDH: P-384 + ML-KEM + HQC", 0, 22, 13, c["muted"], wght=520))
     for i, x in enumerate(xs):
         out.append(f'<circle cx="{x}" cy="{ys}" r="17" fill="{c["box"]}" stroke="{c["ink"]}" stroke-width="1.6"/>')
         out.append(t(f"RK{i}", x, ys + 4.5, 12, c["ink"], wght=700, wdth=90, anchor="middle"))
         if i + 1 < len(xs):
             out.append(arrow(x + 19, ys, xs[i + 1] - 20, ys, c["ink"], sw=1.8))
-    turns = [("Alice sends", "X25519"), ("Bob replies", "X25519 + ML-KEM"), ("Alice replies", "X25519 + ML-KEM")]
+    turns = [("Alice sends", "P-384"), ("Bob replies", "P-384 + ML-KEM"), ("Alice replies", "P-384 + ML-KEM")]
     for i, (who, mix) in enumerate(turns):
         x = (xs[i] + xs[i + 1]) / 2
         pq = "ML-KEM" in mix
@@ -330,17 +433,19 @@ def ratchet(c):
                 out.append(arrow(kx + 23, 191, kx + 33, 191, c["line"], sw=1.4, head=5))
     out.append(t("Each message key is used once and deleted: old messages stay closed (forward secrecy).", 0, 248,
                  14.5, c["muted"], wght=430))
-    out.append(t("Each reply mixes fresh X25519 and ML-KEM secrets into the root: after a compromise, the next turn",
+    out.append(t("Each reply mixes fresh P-384 and ML-KEM secrets into the root: after a compromise, the next turn",
                  0, 270, 14.5, c["muted"], wght=430))
-    out.append(t("locks the attacker out again, even one with a quantum computer.", 0, 292, 14.5, c["muted"], wght=430))
+    out.append(t("locks the attacker out again. The HQC secret from PQXDH stays at the root of the whole chain.", 0,
+                 292, 14.5, c["muted"], wght=430))
     return "".join(out)
 
 
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
     write("hero", 290, hero, "pqmsg: post-quantum messaging you run yourself")
+    write("families", 330, families, "Every pqmsg session mixes elliptic curves (P-384), lattices (ML-KEM-1024) and codes (HQC-256) into one key")
     write("architecture", 330, architecture, "pqmsg architecture")
     write("transport", 412, transport, "The pqmsg transport handshake")
-    write("pqxdh", 340, pqxdh, "PQXDH key agreement")
-    write("ratchet", 300, ratchet, "The ML-KEM Double Ratchet")
+    write("pqxdh", 412, pqxdh, "PQXDH key agreement")
+    write("ratchet", 300, ratchet, "The P-384 and ML-KEM Double Ratchet")
     print("wrote", sorted(p.name for p in OUT.glob("*.svg")))
